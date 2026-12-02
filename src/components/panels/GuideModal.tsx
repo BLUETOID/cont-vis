@@ -99,8 +99,8 @@ int main() {
 const STL_REFERENCE = [
   {
     category: 'Sequence Containers',
-    items: 'vector<T>, vector<vector<T>>, array<T, N>, deque<T>, string',
-    ops: 'push_back, emplace_back, pop_back, push_front, pop_front, resize, assign, insert, erase(it), clear, size, empty, front, back, begin/end, rbegin/rend',
+    items: 'vector<T>, 2D/3D nested vectors, array<T, N>, deque<T>, string',
+    ops: 'push_back, emplace_back, pop_back, push_front, pop_front, resize, assign, insert, erase(it), clear, size, empty, front, back, begin/end, rbegin/rend, 3D slice tabs & dependency view',
   },
   {
     category: 'Ordered & Hash Sets',

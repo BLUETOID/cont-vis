@@ -60,6 +60,8 @@ import type {
   SetVisualState,
   StackVisualState,
   StepKind,
+  Tensor3DCellPos,
+  Tensor3DVisualState,
   VariableWatchEntry,
 } from '../../types/visualizer';
 
@@ -340,6 +342,9 @@ export class Evaluator {
   private dpDimensions: 1 | 2 = 2;
   private dpTableValues: (number | string | null)[][] = [];
   private currentReadDependencies: DPPosition[] = [];
+  private currentActiveTargetName?: string;
+  private currentActiveCell3D?: { tableName: string; layer: number; r: number; c: number };
+  private currentReadDeps3D: Map<string, Tensor3DCellPos[]> = new Map();
   private memoLookupHistory: Map<string, string> = new Map();
 
   // Recursion Tree tracking
@@ -463,6 +468,7 @@ export class Evaluator {
     const arrays: Record<string, ArrayVisualState> = {};
     const sets: Record<string, SetVisualState> = {};
     const matrices: Record<string, MatrixVisualState> = {};
+    const tensors: Record<string, Tensor3DVisualState> = {};
     const stacks: Record<string, StackVisualState> = {};
     const queues: Record<string, QueueVisualState> = {};
     const maps: Record<string, MapVisualState> = {};
@@ -558,9 +564,43 @@ export class Evaluator {
           iteratorPointers: iteratorsByContainer.get(val) || [],
         };
       } else if (Array.isArray(val)) {
+        const isTarget = !this.currentActiveTargetName || this.currentActiveTargetName === varName;
         if (entry.cppType.startsWith('pair')) {
           // Pair variables stay in Variables Inspector without cluttering the array strip
           scalars[varName] = `{${val.map((x) => formatCompactValue(x)).join(', ')}}`;
+        } else if (
+          val.length > 0 &&
+          Array.isArray(val[0]) &&
+          val[0].length > 0 &&
+          Array.isArray(val[0][0])
+        ) {
+          // 3D Tensor (e.g. vector<vector<vector<int>>>)
+          const layers = val.length;
+          const rows = val[0].length;
+          const cols = val[0][0]?.length || 0;
+          const active3D =
+            this.currentActiveCell3D && this.currentActiveCell3D.tableName === varName
+              ? {
+                  layer: this.currentActiveCell3D.layer,
+                  r: this.currentActiveCell3D.r,
+                  c: this.currentActiveCell3D.c,
+                }
+              : undefined;
+          const reads3D = this.currentReadDeps3D.get(varName);
+          tensors[varName] = {
+            name: varName,
+            containerType: entry.cppType || 'vector<vector<vector>>',
+            layers,
+            rows,
+            cols,
+            values: val.map((layer) =>
+              Array.isArray(layer)
+                ? layer.map((row) => (Array.isArray(row) ? [...row] : [row]))
+                : [[layer]]
+            ),
+            activeCell: active3D,
+            readCells: reads3D ? reads3D.map((d) => ({ ...d })) : [],
+          };
         } else if (val.length > 0 && Array.isArray(val[0])) {
           const rows = val.length;
           const cols = val[0]?.length || 0;
@@ -570,12 +610,12 @@ export class Evaluator {
             rows,
             cols,
             values: val.map((row) => (Array.isArray(row) ? [...row] : [row])),
-            activeCell: activeCell ? { r: activeCell.row, c: activeCell.col } : undefined,
-            readCells: this.currentReadDependencies.map((d) => ({ r: d.row, c: d.col })),
+            activeCell: isTarget && activeCell ? { r: activeCell.row, c: activeCell.col } : undefined,
+            readCells: isTarget ? this.currentReadDependencies.map((d) => ({ r: d.row, c: d.col })) : [],
           };
         } else {
-          const actIdxs = activeCell ? [activeCell.col] : [];
-          const rdIdxs = this.currentReadDependencies.map((d) => d.col);
+          const actIdxs = isTarget && activeCell ? [activeCell.col] : [];
+          const rdIdxs = isTarget ? this.currentReadDependencies.map((d) => d.col) : [];
           arrays[varName] = {
             name: varName,
             containerType: entry.cppType || 'vector',
@@ -681,6 +721,7 @@ export class Evaluator {
       arrays,
       sets,
       matrices,
+      tensors,
       stacks,
       queues,
       maps,
@@ -689,6 +730,8 @@ export class Evaluator {
       variables,
     };
 
+    this.currentActiveTargetName = undefined;
+    this.currentActiveCell3D = undefined;
     this.trace.push(snapshot);
   }
 
@@ -945,13 +988,13 @@ export class Evaluator {
               }
             }
           } else if (item.dimSizes && item.dimSizes.length > 0) {
-            const dim1 = Number(this.evaluateExpression(item.dimSizes[0], scope));
-            if (item.dimSizes.length > 1) {
-              const dim2 = Number(this.evaluateExpression(item.dimSizes[1], scope));
-              initVal = Array.from({ length: dim1 }, () => Array.from({ length: dim2 }, () => 0));
-            } else {
-              initVal = Array.from({ length: dim1 }, () => 0);
-            }
+            const dims = item.dimSizes.map((dExpr) => Number(this.evaluateExpression(dExpr, scope)));
+            const buildZeroND = (dIdx: number): any => {
+              const len = dims[dIdx];
+              if (dIdx === dims.length - 1) return Array.from({ length: len }, () => 0);
+              return Array.from({ length: len }, () => buildZeroND(dIdx + 1));
+            };
+            initVal = buildZeroND(0);
           } else if (item.isArray || cleanType.startsWith('vector')) {
             initVal = [];
           } else {
@@ -964,7 +1007,13 @@ export class Evaluator {
           scope.declare(item.name, initVal, cleanType || varType);
 
           const isDpName = ['dp', 'memo', 'table', 'opt'].includes(item.name.toLowerCase());
-          if (isDpName && Array.isArray(initVal)) {
+          const is3DArray =
+            Array.isArray(initVal) &&
+            initVal.length > 0 &&
+            Array.isArray(initVal[0]) &&
+            initVal[0].length > 0 &&
+            Array.isArray(initVal[0][0]);
+          if (isDpName && Array.isArray(initVal) && !is3DArray) {
             this.dpTableName = item.name;
             if (initVal.length > 0 && Array.isArray(initVal[0])) {
               this.dpDimensions = 2;
@@ -1119,6 +1168,7 @@ export class Evaluator {
             const currentVal = arrayTarget[idx];
             const newVal = this.applyBinaryOp(binOp, currentVal, rightVal);
             arrayTarget[idx] = newVal;
+            this.currentActiveTargetName = arrayName;
             this.recordStep(
               stmt.line,
               'compute',
@@ -1133,6 +1183,7 @@ export class Evaluator {
             const currentVal = arrayTarget[row][col];
             const newVal = this.applyBinaryOp(binOp, currentVal, rightVal);
             arrayTarget[row][col] = newVal;
+            this.currentActiveTargetName = arrayName;
             this.recordStep(
               stmt.line,
               'compute',
@@ -1141,6 +1192,36 @@ export class Evaluator {
               null,
               'assign'
             );
+          } else if (evaluatedIndices.length >= 3) {
+            let container = arrayTarget;
+            for (let d = 0; d < evaluatedIndices.length - 1; d++) {
+              const i = evaluatedIndices[d];
+              if (!container[i]) container[i] = [];
+              container = container[i];
+            }
+            const lastIdx = evaluatedIndices[evaluatedIndices.length - 1];
+            const currentVal = container[lastIdx];
+            const newVal = this.applyBinaryOp(binOp, currentVal, rightVal);
+            container[lastIdx] = newVal;
+            const idxStr = evaluatedIndices.map((i) => `[${i}]`).join('');
+            this.currentActiveTargetName = arrayName;
+            if (evaluatedIndices.length === 3) {
+              this.currentActiveCell3D = {
+                tableName: arrayName,
+                layer: evaluatedIndices[0],
+                r: evaluatedIndices[1],
+                c: evaluatedIndices[2],
+              };
+            }
+            this.recordStep(
+              stmt.line,
+              'compute',
+              `${arrayName}${idxStr} ${compound.operator} ${rightVal} -> ${newVal}`,
+              null,
+              null,
+              'assign'
+            );
+            this.currentReadDeps3D.delete(arrayName);
           }
         }
         break;
@@ -1223,6 +1304,7 @@ export class Evaluator {
             this.currentReadDependencies
           );
 
+          this.currentActiveTargetName = arrayName;
           this.recordStep(
             stmt.line,
             'compute',
@@ -1254,6 +1336,7 @@ export class Evaluator {
             this.currentReadDependencies
           );
 
+          this.currentActiveTargetName = arrayName;
           this.recordStep(
             stmt.line,
             'compute',
@@ -1262,6 +1345,41 @@ export class Evaluator {
             formulaObj,
             'assign'
           );
+        } else if (evaluatedIndices.length >= 3) {
+          let container = targetContainer;
+          for (let d = 0; d < evaluatedIndices.length - 1; d++) {
+            const i = evaluatedIndices[d];
+            if (!container[i]) container[i] = [];
+            container = container[i];
+          }
+          const lastIdx = evaluatedIndices[evaluatedIndices.length - 1];
+          const prevVal = container[lastIdx];
+          const finalVal =
+            idxStmt.operator && idxStmt.operator !== '='
+              ? this.applyBinaryOp(idxStmt.operator.replace('=', ''), prevVal, rightVal)
+              : rightVal;
+
+          container[lastIdx] = finalVal;
+
+          const idxStr = evaluatedIndices.map((i) => `[${i}]`).join('');
+          this.currentActiveTargetName = arrayName;
+          if (evaluatedIndices.length === 3) {
+            this.currentActiveCell3D = {
+              tableName: arrayName,
+              layer: evaluatedIndices[0],
+              r: evaluatedIndices[1],
+              c: evaluatedIndices[2],
+            };
+          }
+          this.recordStep(
+            stmt.line,
+            'compute',
+            `${arrayName}${idxStr} = ${formatCompactValue(finalVal)}`,
+            null,
+            null,
+            'assign'
+          );
+          this.currentReadDeps3D.delete(arrayName);
         }
         break;
       }
@@ -1827,18 +1945,45 @@ export class Evaluator {
               scope.set(name, nextVal);
               this.recordStep(bin.line, 'compute', `cin >> ${name} (${formatCompactValue(nextVal)})`, null, null, 'io');
             } else if (bin.right.type === 'IndexAccessExpression') {
-              const idxExpr = bin.right as IndexAccessExpressionNode;
-              const target = this.evaluateExpression(idxExpr.array, scope);
-              const idx = Number(this.evaluateExpression(idxExpr.index, scope));
-              if (target) {
-                const container = target instanceof CppDeque ? target.items : target;
-                container[idx] = nextVal;
-                const arrName = this.extractIdentifierName(idxExpr.array) || 'arr';
+              const idxNodes: BaseASTNode[] = [];
+              let baseNode: BaseASTNode = bin.right;
+              while (baseNode.type === 'IndexAccessExpression') {
+                const ia = baseNode as IndexAccessExpressionNode;
+                idxNodes.unshift(ia.index);
+                baseNode = ia.array;
+              }
+              const baseTarget = this.evaluateExpression(baseNode, scope);
+              const arrName = this.extractIdentifierName(baseNode) || 'arr';
+              const evalIdxs = idxNodes.map((n) => Number(this.evaluateExpression(n, scope)));
+              if (baseTarget && evalIdxs.length > 0) {
+                let container = baseTarget instanceof CppDeque ? baseTarget.items : baseTarget;
+                for (let d = 0; d < evalIdxs.length - 1; d++) {
+                  if (!container[evalIdxs[d]]) container[evalIdxs[d]] = [];
+                  container = container[evalIdxs[d]];
+                }
+                const lastIdx = evalIdxs[evalIdxs.length - 1];
+                container[lastIdx] = nextVal;
+                const idxStr = evalIdxs.map((i) => `[${i}]`).join('');
+                this.currentActiveTargetName = arrName;
+                if (evalIdxs.length === 3) {
+                  this.currentActiveCell3D = {
+                    tableName: arrName,
+                    layer: evalIdxs[0],
+                    r: evalIdxs[1],
+                    c: evalIdxs[2],
+                  };
+                }
+                const activeCellObj =
+                  evalIdxs.length === 1
+                    ? { row: 0, col: evalIdxs[0], newVal: nextVal }
+                    : evalIdxs.length === 2
+                      ? { row: evalIdxs[0], col: evalIdxs[1], newVal: nextVal }
+                      : null;
                 this.recordStep(
                   bin.line,
                   'compute',
-                  `cin >> ${arrName}[${idx}] (${formatCompactValue(nextVal)})`,
-                  { row: 0, col: idx, newVal: nextVal },
+                  `cin >> ${arrName}${idxStr} (${formatCompactValue(nextVal)})`,
+                  activeCellObj,
                   null,
                   'io'
                 );
@@ -1893,18 +2038,37 @@ export class Evaluator {
         }
 
         const targetName = this.extractIdentifierName(idxExpr.array);
-        if (targetName && this.isMatchingDpTable(targetName)) {
-          if (idxExpr.array.type === 'IndexAccessExpression') {
-            const outer = idxExpr.array as IndexAccessExpressionNode;
-            const outerRow = Number(this.evaluateExpression(outer.index, scope));
-            const innerCol = Number(indexVal);
-            this.currentReadDependencies.push({ row: outerRow, col: innerCol });
-          } else {
-            const idxNum = Number(indexVal);
-            this.currentReadDependencies.push({
-              row: this.dpDimensions === 1 ? 0 : idxNum,
-              col: this.dpDimensions === 1 ? idxNum : 0,
-            });
+        if (targetName) {
+          // Track 3D index reads (e.g. dp[row + 1][nextJ1][nextJ2])
+          if (
+            idxExpr.array.type === 'IndexAccessExpression' &&
+            (idxExpr.array as IndexAccessExpressionNode).array.type === 'IndexAccessExpression'
+          ) {
+            const mid = idxExpr.array as IndexAccessExpressionNode;
+            const outer = mid.array as IndexAccessExpressionNode;
+            if (outer.array.type === 'Identifier') {
+              const layer = Number(this.evaluateExpression(outer.index, scope));
+              const r = Number(this.evaluateExpression(mid.index, scope));
+              const c = Number(indexVal);
+              const existing = this.currentReadDeps3D.get(targetName) || [];
+              if (!existing.some((d) => d.layer === layer && d.r === r && d.c === c)) {
+                existing.push({ layer, r, c });
+                this.currentReadDeps3D.set(targetName, existing);
+              }
+            }
+          } else if (this.isMatchingDpTable(targetName)) {
+            if (idxExpr.array.type === 'IndexAccessExpression') {
+              const outer = idxExpr.array as IndexAccessExpressionNode;
+              const outerRow = Number(this.evaluateExpression(outer.index, scope));
+              const innerCol = Number(indexVal);
+              this.currentReadDependencies.push({ row: outerRow, col: innerCol });
+            } else {
+              const idxNum = Number(indexVal);
+              this.currentReadDependencies.push({
+                row: this.dpDimensions === 1 ? 0 : idxNum,
+                col: this.dpDimensions === 1 ? idxNum : 0,
+              });
+            }
           }
         }
 

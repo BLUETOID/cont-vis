@@ -71,6 +71,23 @@ export interface MatrixVisualState {
   readCells?: { r: number; c: number }[];
 }
 
+export interface Tensor3DCellPos {
+  layer: number;
+  r: number;
+  c: number;
+}
+
+export interface Tensor3DVisualState {
+  name: string;
+  containerType?: string;
+  layers: number;
+  rows: number;
+  cols: number;
+  values: any[][][];
+  activeCell?: Tensor3DCellPos;
+  readCells?: Tensor3DCellPos[];
+}
+
 export interface StackVisualState {
   name: string;
   containerType?: string;
@@ -119,6 +136,7 @@ export interface ExecutionSnapshot {
   arrays: Record<string, ArrayVisualState>;
   sets: Record<string, SetVisualState>;
   matrices: Record<string, MatrixVisualState>;
+  tensors: Record<string, Tensor3DVisualState>;
   stacks: Record<string, StackVisualState>;
   queues: Record<string, QueueVisualState>;
   maps: Record<string, MapVisualState>;

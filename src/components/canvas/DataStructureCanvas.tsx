@@ -1,7 +1,7 @@
 /**
  * Multi-Data-Structure Reactive Stage
- * Renders all active containers (vectors, ordered sets/multisets, stacks, queues, maps, matrices)
- * in a clean, scrollable debugger grid without accidental drag-away.
+ * Renders all active containers (vectors, ordered sets/multisets, stacks, queues, maps,
+ * 2D matrices, and 3D DP tensors) in a clean, scrollable debugger grid.
  */
 
 import React from 'react';
@@ -9,6 +9,7 @@ import type { DPTraceSnapshot } from '../../types/dp';
 import { ArrayWidget } from './ArrayWidget';
 import { OrderedSetWidget } from './OrderedSetWidget';
 import { MatrixWidget } from './MatrixWidget';
+import { Tensor3DWidget } from './Tensor3DWidget';
 import { StackWidget } from './StackWidget';
 import { QueueWidget } from './QueueWidget';
 import { MapWidget } from './MapWidget';
@@ -33,12 +34,19 @@ export const DataStructureCanvas: React.FC<DataStructureCanvasProps> = ({ snapsh
   const arrays = Object.values(snapshot.arrays || {});
   const sets = Object.values(snapshot.sets || {});
   const matrices = Object.values(snapshot.matrices || {});
+  const tensors = Object.values(snapshot.tensors || {});
   const stacks = Object.values(snapshot.stacks || {});
   const queues = Object.values(snapshot.queues || {});
   const maps = Object.values(snapshot.maps || {});
 
   const totalContainers =
-    arrays.length + sets.length + matrices.length + stacks.length + queues.length + maps.length;
+    arrays.length +
+    sets.length +
+    matrices.length +
+    tensors.length +
+    stacks.length +
+    queues.length +
+    maps.length;
 
   if (totalContainers === 0) {
     return (
@@ -46,8 +54,8 @@ export const DataStructureCanvas: React.FC<DataStructureCanvasProps> = ({ snapsh
         <h3>No containers declared on this step</h3>
         <p>
           Scalar variables and loop counters are tracked in the <strong>Variables</strong> table
-          above. Step forward to inspect vectors, multisets, stacks, queues, maps, or matrices as
-          they are created.
+          above. Step forward to inspect vectors, multisets, stacks, queues, maps, matrices, or 3D
+          tensors as they are created.
         </p>
       </div>
     );
@@ -77,6 +85,10 @@ export const DataStructureCanvas: React.FC<DataStructureCanvasProps> = ({ snapsh
 
       {matrices.map((mat) => (
         <MatrixWidget key={mat.name} state={mat} />
+      ))}
+
+      {tensors.map((ten) => (
+        <Tensor3DWidget key={ten.name} state={ten} />
       ))}
     </div>
   );

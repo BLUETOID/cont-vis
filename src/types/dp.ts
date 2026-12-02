@@ -12,6 +12,7 @@ import type {
   SetVisualState,
   StackVisualState,
   StepKind,
+  Tensor3DVisualState,
   VariableWatchEntry,
 } from './visualizer';
 
@@ -105,6 +106,7 @@ export interface DPTraceSnapshot {
   arrays?: Record<string, ArrayVisualState>;
   sets?: Record<string, SetVisualState>;
   matrices?: Record<string, MatrixVisualState>;
+  tensors?: Record<string, Tensor3DVisualState>;
   stacks?: Record<string, StackVisualState>;
   queues?: Record<string, QueueVisualState>;
   maps?: Record<string, MapVisualState>;

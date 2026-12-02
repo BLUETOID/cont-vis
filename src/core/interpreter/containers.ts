@@ -73,6 +73,9 @@ export function formatCompactValue(val: any, depth: number = 0): string {
   }
   if (Array.isArray(val)) {
     if (val.length > 0 && Array.isArray(val[0]) && depth === 0) {
+      if (val[0].length > 0 && Array.isArray(val[0][0])) {
+        return `${val.length}x${val[0].length}x${val[0][0].length} 3D tensor`;
+      }
       return `${val.length}x${val[0].length} matrix`;
     }
     const preview = val.slice(0, 8).map((x) => formatCompactValue(x, depth + 1)).join(', ');
