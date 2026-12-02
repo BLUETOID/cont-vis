@@ -1798,7 +1798,7 @@ export class Evaluator {
         const bin = expr as BinaryExpressionNode;
         if (bin.operator === '&&') {
           const leftVal = this.evaluateExpression(bin.left, scope);
-          if (isCinStream(leftVal) ? !leftVal.ok : !Boolean(leftVal)) return false;
+          if (isCinStream(leftVal) ? !leftVal.ok : !leftVal) return false;
           const rightVal = this.evaluateExpression(bin.right, scope);
           return isCinStream(rightVal) ? rightVal.ok : Boolean(rightVal);
         }
@@ -1875,7 +1875,7 @@ export class Evaluator {
       case 'ConditionalExpression': {
         const cond = expr as ConditionalExpressionNode;
         const test = this.evaluateExpression(cond.condition, scope);
-        return Boolean(test)
+        return test
           ? this.evaluateExpression(cond.consequent, scope)
           : this.evaluateExpression(cond.alternate, scope);
       }
@@ -2286,7 +2286,7 @@ export class Evaluator {
               });
             } else if (typeof cmp === 'string' && this.functions.has(cmp)) {
               const cmpFn = this.functions.get(cmp)!;
-              slice.sort((a, b) => (Boolean(this.invokeFunction(cmpFn, [a, b], null)) ? -1 : 1));
+              slice.sort((a, b) => (this.invokeFunction(cmpFn, [a, b], null) ? -1 : 1));
             } else {
               slice.sort((a, b) => compareValues(a, b));
             }

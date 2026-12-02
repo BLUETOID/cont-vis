@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { runCppDPInterpreter } from '../src/core/interpreter';
+import { CODE_TEMPLATES } from '../src/presets/templates';
 
 describe('Complete Execution Step Tracing and Variable Watch', () => {
   it('records all step kinds including branches, loop conditions, increments, returns, and completion', () => {
@@ -69,5 +70,13 @@ int main() {
     );
     expect(stepWithIt).toBeDefined();
     expect(stepWithIt?.sets?.['mset']?.iteratorPointers.some((p) => p.name === 'it')).toBe(true);
+  });
+
+  it('executes every built-in CODE_TEMPLATES preset with zero errors and a non-empty trace', () => {
+    for (const tmpl of CODE_TEMPLATES) {
+      const res = runCppDPInterpreter(tmpl.code, { stdin: tmpl.defaultStdin || '' });
+      expect(res.error, `Preset '${tmpl.id}' failed: ${res.error}`).toBeUndefined();
+      expect(res.trace.length, `Preset '${tmpl.id}' produced empty trace`).toBeGreaterThan(0);
+    }
   });
 });

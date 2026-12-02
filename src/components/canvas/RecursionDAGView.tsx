@@ -11,6 +11,14 @@ interface RecursionDAGViewProps {
 }
 
 export const RecursionDAGView: React.FC<RecursionDAGViewProps> = ({ tree }) => {
+  const { nodes, bounds } = useMemo(
+    () =>
+      tree && Object.keys(tree.nodes).length > 0
+        ? computeRecursionTreeLayout(tree)
+        : { nodes: {} as RecursionTreeState['nodes'], bounds: { width: 0, height: 0 } },
+    [tree]
+  );
+
   if (!tree || Object.keys(tree.nodes).length === 0) {
     return (
       <div className="empty-state-box">
@@ -20,7 +28,6 @@ export const RecursionDAGView: React.FC<RecursionDAGViewProps> = ({ tree }) => {
     );
   }
 
-  const { nodes, bounds } = useMemo(() => computeRecursionTreeLayout(tree), [tree]);
   const nodeIds = Object.keys(nodes);
   const activeNodeId = tree.activeNodeId;
 

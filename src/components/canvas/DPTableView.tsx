@@ -11,6 +11,28 @@ interface DPTableViewProps {
 }
 
 export const DPTableView: React.FC<DPTableViewProps> = ({ table, backtrackPath = [] }) => {
+  const readDependencies = table?.readDependencies;
+
+  // Set of read dependency cell keys
+  const readDepSet = useMemo(() => {
+    const set = new Set<string>();
+    if (readDependencies) {
+      for (const d of readDependencies) {
+        set.add(`${d.row},${d.col}`);
+      }
+    }
+    return set;
+  }, [readDependencies]);
+
+  // Set of backtrack path cell keys
+  const backtrackSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of backtrackPath) {
+      set.add(`${p.row},${p.col}`);
+    }
+    return set;
+  }, [backtrackPath]);
+
   if (!table || table.rows === 0 || table.cols === 0) {
     return (
       <div
@@ -26,30 +48,13 @@ export const DPTableView: React.FC<DPTableViewProps> = ({ table, backtrackPath =
     );
   }
 
-  const { rows, cols, values, activeCell, readDependencies, rowLabels, colLabels } = table;
+  const { rows, cols, values, activeCell, rowLabels, colLabels } = table;
+  const deps = table.readDependencies;
 
   const CELL_WIDTH = 68;
   const CELL_HEIGHT = 48;
   const HEADER_WIDTH = 130;
   const HEADER_HEIGHT = 38;
-
-  // Set of read dependency cell keys
-  const readDepSet = useMemo(() => {
-    const set = new Set<string>();
-    for (const d of readDependencies) {
-      set.add(`${d.row},${d.col}`);
-    }
-    return set;
-  }, [readDependencies]);
-
-  // Set of backtrack path cell keys
-  const backtrackSet = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of backtrackPath) {
-      set.add(`${p.row},${p.col}`);
-    }
-    return set;
-  }, [backtrackPath]);
 
   // Center coordinate of a cell relative to grid content
   const getCellCenter = (r: number, c: number) => {
@@ -132,7 +137,7 @@ export const DPTableView: React.FC<DPTableViewProps> = ({ table, backtrackPath =
 
           {/* Draw Curved Bézier Arrows for Read Dependencies */}
           {activeCell &&
-            readDependencies.map((dep, idx) => {
+            deps.map((dep, idx) => {
               const start = getCellCenter(dep.row, dep.col);
               const end = getCellCenter(activeCell.row, activeCell.col);
               const dx = end.x - start.x;

@@ -36,6 +36,9 @@ function readInitialTheme(): 'dark' | 'light' {
 
 export function App() {
   const defaultTemplate = CODE_TEMPLATES[0];
+  const [initialRun] = useState(() =>
+    runCppDPInterpreter(defaultTemplate.code, { stdin: defaultTemplate.defaultStdin || '' })
+  );
   const [currentTemplateId, setCurrentTemplateId] = useState<string>(defaultTemplate.id);
   const [code, setCode] = useState<string>(defaultTemplate.code);
   const [stdin, setStdin] = useState<string>(defaultTemplate.defaultStdin || '');
@@ -44,11 +47,11 @@ export function App() {
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
 
   // Execution & Trace State
-  const [trace, setTrace] = useState<DPTraceSnapshot[]>([]);
+  const [trace, setTrace] = useState<DPTraceSnapshot[]>(initialRun.trace);
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  const [stdout, setStdout] = useState<string>('');
-  const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
-  const [errorLine, setErrorLine] = useState<number | undefined>(undefined);
+  const [stdout, setStdout] = useState<string>(initialRun.stdout);
+  const [errorMessage, setErrorMessage] = useState<string | undefined>(initialRun.error);
+  const [errorLine, setErrorLine] = useState<number | undefined>(initialRun.errorLine);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
 
   // Playback, Granularity & Tabs
@@ -154,11 +157,6 @@ export function App() {
     setActiveCanvasView('structures');
     runWith(snippetCode, nextStdin);
   };
-
-  // Run initial preset once on mount
-  useEffect(() => {
-    runWith(defaultTemplate.code, defaultTemplate.defaultStdin || '');
-  }, [runWith, defaultTemplate.code, defaultTemplate.defaultStdin]);
 
   // Global keyboard shortcuts
   useEffect(() => {

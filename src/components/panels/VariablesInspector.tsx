@@ -15,6 +15,8 @@ interface VariablesInspectorProps {
   onSelectStep: (stepIndex: number) => void;
 }
 
+const EMPTY_VARS: VariableWatchEntry[] = [];
+
 export const VariablesInspector: React.FC<VariablesInspectorProps> = ({
   trace,
   currentStepIndex,
@@ -26,7 +28,7 @@ export const VariablesInspector: React.FC<VariablesInspectorProps> = ({
   const [collapsed, setCollapsed] = useState(false);
 
   const snapshot = trace[currentStepIndex];
-  const allVariables: VariableWatchEntry[] = snapshot?.variables || [];
+  const allVariables: VariableWatchEntry[] = snapshot?.variables ?? EMPTY_VARS;
 
   const filteredVariables = useMemo(() => {
     const q = filter.trim().toLowerCase();

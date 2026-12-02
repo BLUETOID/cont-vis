@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { tokenize } from '../src/core/interpreter/lexer';
 import { Parser } from '../src/core/interpreter/parser';
-import { Evaluator } from '../src/core/interpreter/evaluator';
 import { runCppDPInterpreter } from '../src/core/interpreter';
 
 describe('C++ DP Interpreter Subsystem', () => {
