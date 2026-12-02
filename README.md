@@ -1,174 +1,95 @@
-# cont-vis
+# dp-vis
 
-An in-browser C++ container and dynamic programming visualizer.
+An in-browser C++17 debugger, STL container visualizer, and dynamic programming tracer.
 
-cont-vis executes C++ competitive programming code using an embedded client-side interpreter and provides real-time visualization of data structures, execution timelines, standard input/output, and recursive call trees.
-
----
-
-## Overview
-
-Unlike visualizers that rely on static pre-rendered animations, cont-vis runs a custom lexical analyzer, recursive descent parser, and runtime evaluator directly in the browser. It inspects variables declared within execution scope, traces state changes after each statement, and renders interactive representations of vectors, matrices, stacks, queues, and recursion trees.
-
-The user interface is designed with a dark, low-latency theme focused on performance and readability without unnecessary visual effects.
+`dp-vis` parses and executes competitive programming C++ directly in the browser using a custom TypeScript preprocessor, lexer, recursive-descent parser, and tree-walking VM—capturing step-by-step snapshots with complete variable watch diffs, iterator tracking, and container visualizations.
 
 ---
 
-## Features
+## Key Capabilities
 
-- **Embedded C++ Execution Engine**
-  - In-browser preprocessor, lexer, abstract syntax tree (AST) parser, and evaluator.
-  - Zero server dependency: code parsing and runtime tracing execute entirely client-side.
+### Complete Execution Stepping & Variable Tracking
+- **Line-by-Line Stepping (`Detailed` vs `Mutations`)**: Traces declarations, assignments, `if`/`else` branch decisions, loop condition checks, `i++`/`--` updates, STL operations, `cin`/`cout` I/O, function calls, and `return` statements. Switch between **Detailed** and **Mutations** granularity at any time without re-running.
+- **Pinned Variables Watch Inspector**: Tracks *every* variable in scope—including loop counters (`i`, `j`, `l`, `r`), STL iterators (`mset[1] (-> 7)` or `mset.end()`), `pair`s, `struct`s, and container summaries—with inline `prev → new` change diffs and expandable per-variable assignment history.
+- **Execution Trace Log**: Chronological list of executed steps with line numbers and action tags (`DECL`, `WRITE`, `BRANCH`, `LOOP`, `STL`, `IO`, `CALL`, `RET`, `EXIT`) for instant random-access jumping.
+- **Call Stack with Locals**: Inspects active function frames, arguments, and frame-local variables.
+- **Utilitarian Dark & Light Themes**: Clean hairline-bordered devtool UI synchronized with Monaco Editor (`vs-dark` / `vs`), plus a searchable in-app **Guide** (`?`).
 
-- **Data Structure Visualizations**
-  - **1D Vectors and Arrays**: Dynamic size tracking, pointer overlays, and read/write highlighting (`vector<int>`, fixed-size arrays).
-  - **2D Matrices and Grids**: Cell coordinates, row/column index labels, and matrix manipulation (`vector<vector<int>>`, multidimensional arrays).
-  - **Stacks and Queues**: LIFO and FIFO sequence tracking with boundary indicators (`stack<int>`, `queue<int>`).
-  - **Hash Maps and Sets**: Key-value pair monitoring (`unordered_map`, `map`).
-  - **Pairs and Tuples**: Structured bindings and tuple decomposition.
-
-- **Dynamic Programming and Recursion Analysis**
-  - **Recursion Call Tree**: Graph of function invocations, parameter bindings, return states, and memoization hit branches.
-  - **DP Table Inspector**: Cell-by-cell state transitions with dependency tracing.
-
-- **Execution and Debugger Controls**
-  - **Timeline Scrubber**: Step forward, step backward, or jump to any execution step.
-  - **Playback Speed Control**: Configurable stepping speed from 0.5x to 4.0x.
-  - **Step-Synchronized Terminal**: Standard output (`cout`) updates synchronously with the active step index.
-  - **Conditional Input Handling**: Input panel activates when standard input (`cin`) is present in the code.
-  - **Adjustable Splitter**: Resizable divider between the code editor and visualization canvas.
+### Data Structure & Algorithm Visualizations
+- **Ordered Sets & Multisets (`set`, `multiset`, `unordered_set`)**: Sorted strip view with live iterator markers (`it ▼`) and an explicit `end()` sentinel slot so `it == mset.end()` and `erase(it)` are immediately clear.
+- **1D Vectors & Arrays**: Dynamic cells with write/read highlights, integer index pointers (`i ▼`), and iterator markers.
+- **2D Matrices & DP Tables**: Coordinate grid with row/column headers, active write cells, and read dependency highlights.
+- **Maps (`map`, `unordered_map`)**: Ordered or hashed key-value cards with active key and iterator indicators.
+- **Stacks, Queues, Deques & Priority Queues**: LIFO/FIFO/heap visualizations with accurate container type labels (`stack`, `queue`, `deque`, `priority_queue (min/max)`).
+- **Recursion Call Tree**: Pan/zoom DAG showing recursive invocations, return values, and memoization cache hits.
 
 ---
 
-## Competitive Programming Syntax Support
+## Supported C++ & STL Features
 
-The embedded interpreter is designed to handle standard competitive programming paradigms:
-
-### 1. Integer Types and 64-Bit Arithmetic
-- Supported types: `int`, `long long`, `unsigned long long`, `int64_t`, `uint64_t`, `size_t`.
-- Numeric literals: integer suffixes (`1LL`, `2ll`, `1ULL`, `1u`) and scientific notation (`1e9`, `1e18`).
-- Precision: 64-bit operations are handled without floating-point truncation.
-
-### 2. Macros and Preprocessing
-- `#define int long long` with `signed main()` and `int32_t main()`.
-- `#include <bits/stdc++.h>` header normalization.
-- Common competitive programming macros:
-  - `#define all(x) (x).begin(), (x).end()`
-  - `#define sz(x) (int)(x).size()`
-  - `#define pb push_back`
-  - `#define eb emplace_back`
-  - `#define mp make_pair`
-  - `#define fi first`, `#define se second`
-  - Parameterized loop macros such as `#define rep(i, a, b) for(int i = a; i < b; ++i)`.
-
-### 3. Standard Library Functions
-- **Binary Search**: `lower_bound`, `upper_bound`, `binary_search`.
-- **Algorithms**: `sort`, `reverse`, `next_permutation`, `fill`, `min_element`, `max_element`, `accumulate`.
-- **Utility Functions**: `min({a, b, c})`, `max({a, b, c})`, `memset`, `__gcd`, `lcm`.
-- **Bit Operations**: `__builtin_popcount`, `__builtin_popcountll`, `__builtin_clz`, `__builtin_ctz`, bitwise shifts, and masks.
-- **I/O Synchronization**: `ios_base::sync_with_stdio(false); cin.tie(NULL);`.
+- **Containers**: `vector`, `array`, `deque`, `stack`, `queue`, `priority_queue` (max-heap and min-heap with `greater<>`), `set`, `multiset`, `unordered_set`, `map`, `unordered_map`, `pair`, `string`.
+- **Unified Iterators**: `.begin()`, `.end()`, `.rbegin()`, `.rend()`, `.find()`, `.lower_bound()`, `.upper_bound()`, `.erase(it)` (single-element erase on `multiset`), `.erase(val)` (all matching values), `.erase(first, last)`, `*it`, `it->first`, `it->second`, `++it`, `it++`, `--it`, `it--`, `it + k`, `it1 - it2`, `==`, `!=`, `<`, `prev(it)`, `next(it)`, `advance(it, n)`, `distance(a, b)`.
+- **Algorithms & Builtins**: `sort` (default, `greater<>`, or lambda comparator), `reverse`, `lower_bound`, `upper_bound`, `binary_search`, `unique`, `iota`, `fill`, `min_element`, `max_element`, `accumulate`, `count`, `next_permutation`, `is_sorted`, `swap`, `min`/`max`, `memset`, `__gcd`, `lcm`, `__builtin_popcount(ll)`, `__builtin_clz(ll)`, `__builtin_ctz(ll)`, `__lg`, `log2`, `hypot`.
+- **Language Constructs**:
+  - Preprocessor macros (`#define int long long`, `signed main()`, `all(x)`, `rall(x)`, `sz(x)`, custom object/function macros, `typedef`, `using`).
+  - Pass-by-reference (`int &x`, `vector<int> &a`, `for (auto &x : arr) cin >> x;`).
+  - `struct` declarations, `switch`/`case`/`default`, function forward declarations, lambdas (`[&](int a, int b) { ... }`), `static_cast<T>(x)`, structured bindings (`auto [a, b] = p`), and `tie(a, b)`.
+  - EOF-aware `while (cin >> x)`, `getline(cin, s)`, mutable string indexing (`s[i] = 'a'`), hex (`0x...`), binary (`0b...`), digit separators (`1'000'000`), and C++ truncation-toward-zero integer division.
 
 ---
 
-## Architecture and Project Structure
+## Keyboard Shortcuts
 
-```
-cont-vis/
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl + Enter` / `Cmd + Enter` | Run C++ source and rebuild execution trace |
+| `Space` | Play / Pause stepping |
+| `←` / `→` | Step backward / forward |
+| `Home` / `End` | Jump to first / last step |
+| `?` | Open / close in-app Reference Guide |
+
+---
+
+## Project Structure
+
+```text
+dp-vis/
 ├── src/
 │   ├── components/
-│   │   ├── canvas/             # Visualization widgets (arrays, matrices, trees, stacks)
-│   │   ├── common/             # Header, controls, navigation
-│   │   ├── editor/             # Monaco code editor integration
-│   │   └── panels/             # Input panel, terminal console, call stack inspector
+│   │   ├── canvas/             # OrderedSetWidget, ArrayWidget, MatrixWidget, Stack/Queue/Map, RecursionDAGView
+│   │   ├── common/             # Header, Controls
+│   │   ├── editor/             # Monaco CodeEditor with inline error banner
+│   │   └── panels/             # VariablesInspector, TraceLogPanel, CallStackPanel, GuideModal, Stdin/Stdout
 │   ├── core/
-│   │   ├── dp/                 # Recursion tree layout, formula parsers, backtracker
-│   │   └── interpreter/        # Preprocessor, lexer, parser, AST, and evaluator
-│   ├── presets/                # Algorithm templates and competitive programming snippets
-│   ├── types/                  # TypeScript interface declarations
-│   ├── App.tsx                 # Application state and workspace orchestration
-│   ├── index.css               # Design tokens and theme styling
-│   └── main.tsx                # Client application root
-├── tests/                      # Automated Vitest test suite
-│   ├── cpp_features.test.ts    # Syntax, macro, and algorithm compliance tests
-│   ├── data_structures.test.ts # Container state tracking tests
-│   ├── dp_patterns.test.ts     # DP pattern tests (Knapsack, LIS, LCS)
-│   └── interpreter.test.ts     # Core evaluator semantics
-├── package.json
-└── vite.config.ts
+│   │   ├── dp/                 # Recursion layout, formula parser, backtracker
+│   │   └── interpreter/        # preprocessor, lexer, ast, parser, containers, evaluator
+│   ├── presets/                # Built-in C++ templates (multiset, DP, stacks, queues, maps, recursion)
+│   ├── types/                  # Snapshot, variable watch, container, and DP types
+│   ├── App.tsx                 # Workspace state, theme sync, and playback orchestration
+│   └── index.css               # Dark & light utilitarian devtool design tokens
+└── tests/                      # Vitest automated test suite
 ```
 
 ---
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js (version 18 or later)
-- npm or pnpm
-
-### Installation
-
-Clone the repository and install project dependencies:
+## Local Development
 
 ```bash
-git clone https://github.com/BLUETOID/cont-vis.git
-cd cont-vis
 npm install
+npm run dev        # Start Vite dev server at http://localhost:5173
+npm test -- --run  # Run Vitest unit & integration suite
+npm run build      # Type-check (tsc -b) and build production bundle
 ```
-
-### Running Locally
-
-Start the local Vite development server:
-
-```bash
-npm run dev
-```
-
-Open `http://localhost:5173` in your browser.
-
-### Running Tests
-
-Execute the automated test suite with Vitest:
-
-```bash
-npm test
-```
-
-### Production Build
-
-Create an optimized client bundle:
-
-```bash
-npm run build
-```
-
-Built assets will be emitted to the `dist/` directory.
 
 ---
 
-## Deployment
+## Known Limitations
 
-The application is completely static and requires no server-side execution runtime.
-
-### Vercel Deployment
-
-1. Connect the repository to your Vercel account.
-2. Configure project settings:
-   - **Framework Preset**: Vite
-   - **Build Command**: `npm run build`
-   - **Output Directory**: `dist`
-   - **Install Command**: `npm install`
-3. Trigger a deployment.
-
-Alternatively, deploy using the Vercel CLI:
-
-```bash
-npm install -g vercel
-vercel --prod
-```
+- **Step Limit**: Execution halts at 40,000 recorded steps to prevent browser lockups on infinite loops or very large inputs; keep visualizer test cases compact (e.g., `N <= 15`).
+- **Scope**: Raw pointer arithmetic, heap `new`/`delete`, operator overloading, and full C++20 concepts/ranges are outside the embedded VM's scope.
 
 ---
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+MIT — see [LICENSE](LICENSE).

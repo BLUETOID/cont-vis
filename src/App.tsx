@@ -1,61 +1,83 @@
 /**
- * Dynamic Programming & Data Structure Visualizer Studio (dp-vis)
- * Pure, high-performance code-driven visualizer
- * Supports custom stdin (cin >>), step-synchronized stdout (cout <<),
- * separate recursion DAG tab, and crisp flat styling without shadow glow.
+ * dp-vis: Client-Side C++ Data Structure & DP Debugger
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { GitFork, LayoutGrid } from 'lucide-react';
 import { Header } from './components/common/Header';
-import { Controls } from './components/common/Controls';
+import { Controls, type StepGranularity } from './components/common/Controls';
 import { CanvasViewport } from './components/canvas/CanvasViewport';
 import { DataStructureCanvas } from './components/canvas/DataStructureCanvas';
 import { RecursionDAGView } from './components/canvas/RecursionDAGView';
+import { VariablesInspector } from './components/panels/VariablesInspector';
+import { TraceLogPanel } from './components/panels/TraceLogPanel';
 import { CallStackPanel } from './components/panels/CallStackPanel';
 import { TerminalConsole } from './components/panels/TerminalConsole';
 import { StdinInputPanel } from './components/panels/StdinInputPanel';
+import { GuideModal } from './components/panels/GuideModal';
 import { CodeEditor } from './components/editor/CodeEditor';
 
 import { CODE_TEMPLATES, getTemplateById } from './presets/templates';
 import type { DPTraceSnapshot } from './types/dp';
+import type { StepKind } from './types/visualizer';
 import { runCppDPInterpreter } from './core/interpreter';
-import { LayoutGrid, GitFork } from 'lucide-react';
+
+const THEME_STORAGE_KEY = 'dpvis_theme';
+
+function readInitialTheme(): 'dark' | 'light' {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dark';
+}
 
 export function App() {
-  // Preset & Template State
-  const defaultTemplate = CODE_TEMPLATES[0]; // Custom Input (cin >>) or 1D Array
+  const defaultTemplate = CODE_TEMPLATES[0];
   const [currentTemplateId, setCurrentTemplateId] = useState<string>(defaultTemplate.id);
   const [code, setCode] = useState<string>(defaultTemplate.code);
   const [stdin, setStdin] = useState<string>(defaultTemplate.defaultStdin || '');
 
+  const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+
   // Execution & Trace State
   const [trace, setTrace] = useState<DPTraceSnapshot[]>([]);
   const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
-  const [finalAnswer, setFinalAnswer] = useState<any>(undefined);
   const [stdout, setStdout] = useState<string>('');
+  const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
+  const [errorLine, setErrorLine] = useState<number | undefined>(undefined);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
 
-  // Playback & Tabs
+  // Playback, Granularity & Tabs
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
-  const [activeLeftTab, setActiveLeftTab] = useState<'input' | 'terminal' | 'callstack'>('terminal');
+  const [granularity, setGranularity] = useState<StepGranularity>('detailed');
+  const [activeLeftTab, setActiveLeftTab] = useState<'input' | 'terminal' | 'trace' | 'callstack'>('trace');
   const [activeCanvasView, setActiveCanvasView] = useState<'structures' | 'recursion'>('structures');
 
-  // Adjustable Resizable Pane Width
-  const [leftWidth, setLeftWidth] = useState<number>(44);
+  // Resizable Split Pane
+  const [leftWidth, setLeftWidth] = useState<number>(43);
   const [isDraggingDivider, setIsDraggingDivider] = useState<boolean>(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     if (!isDraggingDivider) return;
     const handleMouseMove = (e: MouseEvent) => {
-      const newPercent = (e.clientX / window.innerWidth) * 100;
-      if (newPercent >= 20 && newPercent <= 80) {
-        setLeftWidth(newPercent);
-      }
+      const next = (e.clientX / window.innerWidth) * 100;
+      if (next >= 22 && next <= 72) setLeftWidth(next);
     };
-    const handleMouseUp = () => {
-      setIsDraggingDivider(false);
-    };
+    const handleMouseUp = () => setIsDraggingDivider(false);
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
     return () => {
@@ -64,67 +86,88 @@ export function App() {
     };
   }, [isDraggingDivider]);
 
-  // Check if current trace has recursion
-  const hasRecursion = useMemo(() => {
-    return trace.some((s) => s.recursionTree && Object.keys(s.recursionTree.nodes).length > 1);
-  }, [trace]);
+  const hasRecursion = useMemo(
+    () => trace.some((s) => s.recursionTree && Object.keys(s.recursionTree.nodes).length > 1),
+    [trace]
+  );
 
-  // Only show / take input when code is actually asking for input via cin
-  const hasCin = useMemo(() => {
-    return /\bcin\s*>>/.test(code) || /\bcin\b/.test(code) || /\bgetline\s*\(/.test(code);
-  }, [code]);
+  const hasCin = useMemo(
+    () => /\bcin\s*>>/.test(code) || /\bgetline\s*\(/.test(code),
+    [code]
+  );
 
-  // If code does not use cin, automatically switch away from input tab to terminal
-  useEffect(() => {
-    if (!hasCin && activeLeftTab === 'input') {
-      setActiveLeftTab('terminal');
+  const visibleIndices = useMemo(() => {
+    if (granularity === 'detailed') {
+      return trace.map((_, idx) => idx);
     }
-  }, [hasCin, activeLeftTab]);
-
-  // Switch template
-  const handleSelectTemplate = (templateId: string) => {
-    setCurrentTemplateId(templateId);
-    const tmpl = getTemplateById(templateId);
-    if (tmpl) {
-      setCode(tmpl.code);
-      if (tmpl.defaultStdin !== undefined) {
-        setStdin(tmpl.defaultStdin);
+    const indices: number[] = [];
+    for (let i = 0; i < trace.length; i++) {
+      const kind = trace[i].stepKind;
+      if (kind !== 'loop_cond') {
+        indices.push(i);
       }
     }
-  };
+    return indices.length > 0 ? indices : trace.map((_, idx) => idx);
+  }, [trace, granularity]);
 
-  // Run interpreter and generate execution snapshots
-  const executeCode = useCallback(() => {
+  const runWith = useCallback((sourceCode: string, inputText: string) => {
     setIsExecuting(true);
     setIsPlaying(false);
+    setErrorMessage(undefined);
+    setErrorLine(undefined);
 
     try {
-      const result = runCppDPInterpreter(code, { stdin });
-
+      const result = runCppDPInterpreter(sourceCode, { stdin: inputText });
       setTrace(result.trace);
       setStdout(result.stdout);
-      setFinalAnswer(result.finalAnswer);
       setCurrentStepIndex(0);
 
       if (result.error) {
-        setStdout((prev) => `${prev ? prev + '\n' : ''}[Interpreter Error]: ${result.error}`);
-        setActiveLeftTab('terminal');
+        setErrorMessage(result.error);
+        setErrorLine(result.errorLine);
       }
     } finally {
       setIsExecuting(false);
     }
-  }, [code, stdin]);
+  }, []);
 
-  // Execute on initial mount or when code changes from template selection
+  const executeCode = useCallback(() => {
+    runWith(code, stdin);
+  }, [code, stdin, runWith]);
+
+  const handleSelectTemplate = (templateId: string) => {
+    setCurrentTemplateId(templateId);
+    const tmpl = getTemplateById(templateId);
+    if (tmpl) {
+      const nextStdin = tmpl.defaultStdin ?? '';
+      setCode(tmpl.code);
+      setStdin(nextStdin);
+      setActiveCanvasView('structures');
+      runWith(tmpl.code, nextStdin);
+    }
+  };
+
+  const handleLoadGuideSnippet = (snippetCode: string, snippetStdin?: string) => {
+    const nextStdin = snippetStdin ?? '';
+    setCode(snippetCode);
+    setStdin(nextStdin);
+    setActiveCanvasView('structures');
+    runWith(snippetCode, nextStdin);
+  };
+
+  // Run initial preset once on mount
   useEffect(() => {
-    executeCode();
-  }, [currentTemplateId]);
+    runWith(defaultTemplate.code, defaultTemplate.defaultStdin || '');
+  }, [runWith, defaultTemplate.code, defaultTemplate.defaultStdin]);
 
-  // Global Keyboard Shortcuts
+  // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      const target = e.target as HTMLElement | null;
+      const isTextField =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.closest('.monaco-editor') !== null;
 
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
@@ -132,153 +175,139 @@ export function App() {
         return;
       }
 
+      if (isTextField) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setGuideOpen((o) => !o);
+        return;
+      }
+
+      if (guideOpen) return;
+
+      const curPos = Math.max(
+        0,
+        visibleIndices.findIndex((idx) => idx >= currentStepIndex)
+      );
+
       if (e.code === 'Space') {
         e.preventDefault();
         setIsPlaying((p) => !p);
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
-        setCurrentStepIndex((prev) => Math.max(0, prev - 1));
+        if (visibleIndices.length > 0) {
+          setCurrentStepIndex(visibleIndices[Math.max(0, curPos - 1)]);
+        }
       } else if (e.code === 'ArrowRight') {
         e.preventDefault();
-        setCurrentStepIndex((prev) => Math.min(trace.length - 1, prev + 1));
+        if (visibleIndices.length > 0) {
+          setCurrentStepIndex(visibleIndices[Math.min(visibleIndices.length - 1, curPos + 1)]);
+        }
+      } else if (e.code === 'Home') {
+        e.preventDefault();
+        if (visibleIndices.length > 0) setCurrentStepIndex(visibleIndices[0]);
+      } else if (e.code === 'End') {
+        e.preventDefault();
+        if (visibleIndices.length > 0) {
+          setCurrentStepIndex(visibleIndices[visibleIndices.length - 1]);
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [trace.length, executeCode]);
+  }, [executeCode, guideOpen, visibleIndices, currentStepIndex]);
 
   const currentSnapshot: DPTraceSnapshot | null = trace[currentStepIndex] || null;
-
-  // Step-synchronized stdout (shows stdout up to current execution step)
   const currentStepStdout = currentSnapshot ? currentSnapshot.stdout : stdout;
+  const currentStepKind: StepKind = currentSnapshot?.stepKind ?? 'assign';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100vw', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-      {/* 1. Top Navigation Bar */}
+    <div className="app-shell">
       <Header
         currentTemplateId={currentTemplateId}
         onSelectTemplate={handleSelectTemplate}
         onRunCode={executeCode}
-        onReset={() => setCurrentStepIndex(0)}
+        onReset={() => {
+          setIsPlaying(false);
+          setCurrentStepIndex(0);
+        }}
+        onOpenGuide={() => setGuideOpen(true)}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         isExecuting={isExecuting}
-        stepCount={trace.length}
-        finalAnswer={finalAnswer}
-        stdout={stdout}
       />
 
-      {/* 2. Main 2-Pane Workspace with Adjustable Splitter */}
-      <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
-        {/* Left Column: Monaco Code Editor + Tabs (Input, Output, CallStack) */}
-        <div
-          style={{
-            width: `${leftWidth}%`,
-            minWidth: '320px',
-            maxWidth: '75%',
-            display: 'flex',
-            flexDirection: 'column',
-            background: 'var(--bg-secondary)',
-            overflow: 'hidden',
-          }}
-        >
-          {/* Top 62%: Monaco Editor */}
-          <div style={{ flex: '1 1 60%', minHeight: '240px' }}>
+      <div className="workspace-split">
+        {/* Left Pane: Code Editor + Tool Tabs */}
+        <div className="left-pane" style={{ width: `${leftWidth}%` }}>
+          <div className="editor-pane">
             <CodeEditor
               code={code}
               onChangeCode={setCode}
               activeLine={currentSnapshot?.line}
+              errorMessage={errorMessage}
+              errorLine={errorLine}
+              onDismissError={() => setErrorMessage(undefined)}
+              theme={theme}
               onRun={executeCode}
             />
           </div>
 
-          {/* Bottom 38%: Tabbed Panels (Input, Output, Call Stack) */}
-          <div
-            style={{
-              flex: '1 1 40%',
-              minHeight: '170px',
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              background: 'var(--bg-primary)',
-            }}
-          >
-            {/* Tabs Header */}
-            <div
-              style={{
-                display: 'flex',
-                background: 'var(--bg-card)',
-                borderBottom: '1px solid var(--border-subtle)',
-                padding: '0 8px',
-              }}
-            >
-              {hasCin && (
-                <button
-                  onClick={() => setActiveLeftTab('input')}
-                  style={{
-                    padding: '7px 12px',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    borderBottom: activeLeftTab === 'input' ? '2px solid #10b981' : '2px solid transparent',
-                    color: activeLeftTab === 'input' ? '#34d399' : 'var(--text-secondary)',
-                    background: 'transparent',
-                    borderTop: 'none',
-                    borderLeft: 'none',
-                    borderRight: 'none',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Input (cin)
-                </button>
-              )}
+          <div className="bottom-tools-pane">
+            <div className="pane-tabs" role="tablist">
               <button
-                onClick={() => setActiveLeftTab('terminal')}
-                style={{
-                  padding: '7px 12px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  borderBottom: activeLeftTab === 'terminal' ? '2px solid #10b981' : '2px solid transparent',
-                  color: activeLeftTab === 'terminal' ? '#34d399' : 'var(--text-secondary)',
-                  background: 'transparent',
-                  borderTop: 'none',
-                  borderLeft: 'none',
-                  borderRight: 'none',
-                  cursor: 'pointer',
-                }}
+                type="button"
+                className={`pane-tab ${activeLeftTab === 'input' ? 'pane-tab-active' : ''}`}
+                onClick={() => setActiveLeftTab('input')}
               >
-                Terminal Output
+                <span>Input (cin)</span>
+                {hasCin && <span className="tab-dot" title="Code reads from stdin" />}
               </button>
+
               <button
-                onClick={() => setActiveLeftTab('callstack')}
-                style={{
-                  padding: '7px 12px',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  borderBottom: activeLeftTab === 'callstack' ? '2px solid #a855f7' : '2px solid transparent',
-                  color: activeLeftTab === 'callstack' ? '#c084fc' : 'var(--text-secondary)',
-                  background: 'transparent',
-                  borderTop: 'none',
-                  borderLeft: 'none',
-                  borderRight: 'none',
-                  cursor: 'pointer',
-                }}
+                type="button"
+                className={`pane-tab ${activeLeftTab === 'terminal' ? 'pane-tab-active' : ''}`}
+                onClick={() => setActiveLeftTab('terminal')}
               >
-                Call Stack ({currentSnapshot?.callStack.length || 0})
+                <span>Output</span>
+              </button>
+
+              <button
+                type="button"
+                className={`pane-tab ${activeLeftTab === 'trace' ? 'pane-tab-active' : ''}`}
+                onClick={() => setActiveLeftTab('trace')}
+              >
+                <span>Trace</span>
+                <span className="tab-count">{visibleIndices.length}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`pane-tab ${activeLeftTab === 'callstack' ? 'pane-tab-active' : ''}`}
+                onClick={() => setActiveLeftTab('callstack')}
+              >
+                <span>Call Stack</span>
+                <span className="tab-count">{currentSnapshot?.callStack.length || 0}</span>
               </button>
             </div>
 
-            {/* Tab Content */}
-            <div style={{ flex: 1, overflow: 'hidden', padding: '8px' }}>
+            <div className="pane-tab-content">
               {activeLeftTab === 'input' && (
-                <StdinInputPanel
-                  stdin={stdin}
-                  onChangeStdin={setStdin}
-                  onApply={executeCode}
-                />
+                <StdinInputPanel stdin={stdin} onChangeStdin={setStdin} onApply={executeCode} />
               )}
               {activeLeftTab === 'terminal' && (
-                <TerminalConsole
-                  stdout={currentStepStdout}
-                  onClear={() => setStdout('')}
+                <TerminalConsole stdout={currentStepStdout} onClear={() => setStdout('')} />
+              )}
+              {activeLeftTab === 'trace' && (
+                <TraceLogPanel
+                  trace={trace}
+                  visibleIndices={visibleIndices}
+                  currentStepIndex={currentStepIndex}
+                  onSelectStep={(idx) => {
+                    setIsPlaying(false);
+                    setCurrentStepIndex(idx);
+                  }}
                 />
               )}
               {activeLeftTab === 'callstack' && (
@@ -288,92 +317,81 @@ export function App() {
           </div>
         </div>
 
-        {/* Adjustable Splitter Divider */}
+        {/* Splitter */}
         <div
+          className={`pane-divider ${isDraggingDivider ? 'pane-divider-active' : ''}`}
           onMouseDown={() => setIsDraggingDivider(true)}
-          style={{
-            width: '6px',
-            cursor: 'col-resize',
-            background: isDraggingDivider ? '#10b981' : 'var(--border-subtle)',
-            transition: 'background 0.15s ease',
-            position: 'relative',
-            zIndex: 30,
-            userSelect: 'none',
-          }}
-          title="Drag to resize editor and visualizer panels"
+          title="Drag to resize panes"
         />
 
-        {/* Right Column: Infinite Vector Canvas with Optional Recursion Tab */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', position: 'relative', background: 'var(--bg-primary)', overflow: 'hidden' }}>
-          {/* Top Switcher Bar (Only shown when code has recursive calls) */}
-          {hasRecursion && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: 'var(--bg-card)',
-                borderBottom: '1px solid var(--border-subtle)',
-                padding: '6px 16px',
-                zIndex: 10,
-              }}
-            >
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>View:</span>
-              <button
-                onClick={() => setActiveCanvasView('structures')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  background: activeCanvasView === 'structures' ? 'var(--bg-card-hover)' : 'transparent',
-                  color: activeCanvasView === 'structures' ? 'var(--text-bright)' : 'var(--text-secondary)',
-                  border: '1px solid ' + (activeCanvasView === 'structures' ? 'var(--border-focus)' : 'var(--border-subtle)'),
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                }}
-              >
-                <LayoutGrid size={12} />
-                Data Structures
-              </button>
-              <button
-                onClick={() => setActiveCanvasView('recursion')}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '4px 10px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  background: activeCanvasView === 'recursion' ? 'var(--bg-card-hover)' : 'transparent',
-                  color: activeCanvasView === 'recursion' ? '#c084fc' : 'var(--text-secondary)',
-                  border: '1px solid ' + (activeCanvasView === 'recursion' ? '#a855f7' : 'var(--border-subtle)'),
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                }}
-              >
-                <GitFork size={12} />
-                Recursion Call Tree
-              </button>
+        {/* Right Pane: Debugger State (Pinned Variables + Containers / Recursion Tree) */}
+        <div className="right-pane">
+          <div className="right-topbar">
+            <div className="step-banner-inline">
+              {currentSnapshot ? (
+                <>
+                  <span className={`step-tag step-tag-${currentStepKind}`}>
+                    L{currentSnapshot.line}
+                  </span>
+                  <span className="step-banner-desc" title={currentSnapshot.explanation}>
+                    {currentSnapshot.explanation}
+                  </span>
+                </>
+              ) : (
+                <span className="panel-caption">Execution State</span>
+              )}
             </div>
-          )}
 
-          <CanvasViewport>
-            {activeCanvasView === 'recursion' && hasRecursion ? (
+            {hasRecursion && (
+              <div className="segmented" role="tablist">
+                <button
+                  type="button"
+                  className={`segmented-btn ${
+                    activeCanvasView === 'structures' ? 'segmented-btn-active' : ''
+                  }`}
+                  onClick={() => setActiveCanvasView('structures')}
+                >
+                  <LayoutGrid size={12} />
+                  <span>Memory</span>
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${
+                    activeCanvasView === 'recursion' ? 'segmented-btn-active' : ''
+                  }`}
+                  onClick={() => setActiveCanvasView('recursion')}
+                >
+                  <GitFork size={12} />
+                  <span>Recursion Tree</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {activeCanvasView === 'recursion' && hasRecursion ? (
+            <CanvasViewport>
               <div style={{ padding: '20px' }}>
                 <RecursionDAGView tree={currentSnapshot?.recursionTree || null} />
               </div>
-            ) : (
+            </CanvasViewport>
+          ) : (
+            <div className="right-content-scroll">
+              <VariablesInspector
+                trace={trace}
+                currentStepIndex={currentStepIndex}
+                onSelectStep={(idx) => {
+                  setIsPlaying(false);
+                  setCurrentStepIndex(idx);
+                }}
+              />
               <DataStructureCanvas snapshot={currentSnapshot || undefined} />
-            )}
-          </CanvasViewport>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* 3. Bottom Time-Travel Debugger Controls */}
       <Controls
+        visibleIndices={visibleIndices}
         trace={trace}
         currentStepIndex={currentStepIndex}
         onSelectStep={setCurrentStepIndex}
@@ -381,6 +399,14 @@ export function App() {
         onTogglePlay={() => setIsPlaying((p) => !p)}
         playbackSpeed={playbackSpeed}
         onChangeSpeed={setPlaybackSpeed}
+        granularity={granularity}
+        onChangeGranularity={setGranularity}
+      />
+
+      <GuideModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onLoadSnippet={handleLoadGuideSnippet}
       />
     </div>
   );

@@ -13,15 +13,9 @@ interface RecursionDAGViewProps {
 export const RecursionDAGView: React.FC<RecursionDAGViewProps> = ({ tree }) => {
   if (!tree || Object.keys(tree.nodes).length === 0) {
     return (
-      <div
-        style={{
-          padding: '60px',
-          color: 'var(--text-muted)',
-          fontSize: '14px',
-          fontStyle: 'italic',
-        }}
-      >
-        No recursion tree available for this execution. Switch to Top-Down mode or click &quot;Run C++&quot;.
+      <div className="empty-state-box">
+        <h3>No recursion tree</h3>
+        <p>Run a recursive function to inspect its call graph and memoized cache hits.</p>
       </div>
     );
   }
@@ -59,41 +53,37 @@ export const RecursionDAGView: React.FC<RecursionDAGViewProps> = ({ tree }) => {
             markerHeight="6"
             orient="auto"
           >
-            <path d="M 0 2 L 8 5 L 0 8 z" fill="#52525b" />
+            <path d="M 0 2 L 8 5 L 0 8 z" fill="var(--border-strong)" />
           </marker>
         </defs>
 
-        {/* Tree Edges (Cubic Bézier Splines) */}
         {nodeIds.map((id) => {
           const node = nodes[id];
           if (!node.parentId || !nodes[node.parentId]) return null;
           const parent = nodes[node.parentId];
 
           const startX = parent.x ?? 0;
-          const startY = (parent.y ?? 0) + 24;
+          const startY = (parent.y ?? 0) + 22;
           const endX = node.x ?? 0;
-          const endY = (node.y ?? 0) - 24;
+          const endY = (node.y ?? 0) - 22;
           const dy = (endY - startY) * 0.5;
 
           const isMemoHit = node.status === 'memo_hit';
-          const strokeColor = isMemoHit ? '#34d399' : '#3f3f46';
 
           return (
             <path
               key={`edge-${id}`}
               d={`M ${startX} ${startY} C ${startX} ${startY + dy}, ${endX} ${endY - dy}, ${endX} ${endY}`}
               fill="none"
-              stroke={strokeColor}
-              strokeWidth={isMemoHit ? 2 : 1.8}
+              stroke={isMemoHit ? 'var(--read)' : 'var(--border-strong)'}
+              strokeWidth={isMemoHit ? 1.8 : 1.4}
               strokeDasharray={isMemoHit ? '4 3' : 'none'}
               markerEnd="url(#tree-arrow)"
-              opacity="0.8"
             />
           );
         })}
       </svg>
 
-      {/* HTML Tree Nodes positioned via absolute coordinates */}
       {nodeIds.map((id) => {
         const node = nodes[id];
         const x = node.x ?? 0;
@@ -118,63 +108,48 @@ export const RecursionDAGView: React.FC<RecursionDAGViewProps> = ({ tree }) => {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
+              gap: '3px',
             }}
           >
-            {/* Node Pill */}
             <div
               style={{
-                padding: '6px 14px',
-                borderRadius: 'var(--radius-full)',
+                padding: '5px 11px',
+                borderRadius: '5px',
                 background: isMemoHit
-                  ? 'rgba(16, 185, 129, 0.2)'
+                  ? 'var(--read-bg)'
                   : isActive
-                  ? 'rgba(245, 158, 11, 0.25)'
-                  : 'var(--bg-secondary)',
+                    ? 'var(--accent-bg)'
+                    : 'var(--bg-surface)',
                 border: isMemoHit
-                  ? '2px solid #10b981'
+                  ? '1.5px solid var(--read)'
                   : isActive
-                  ? '2px solid #f59e0b'
-                  : '1px solid var(--border-subtle)',
+                    ? '1.5px solid var(--accent)'
+                    : '1px solid var(--border-strong)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '6px',
-                fontFamily: 'monospace',
+                fontFamily: 'var(--font-mono)',
                 fontSize: '12px',
                 fontWeight: 600,
-                color: isMemoHit ? '#34d399' : isActive ? '#fbbf24' : 'var(--text-bright)',
+                color: isMemoHit
+                  ? 'var(--read-text)'
+                  : isActive
+                    ? 'var(--accent-text)'
+                    : 'var(--text-primary)',
                 whiteSpace: 'nowrap',
               }}
             >
-              <span>{node.name}({argsStr})</span>
+              <span>
+                {node.name}({argsStr})
+              </span>
               {hasReturn && (
-                <span
-                  style={{
-                    background: 'var(--bg-tertiary)',
-                    color: '#34d399',
-                    border: '1px solid #10b981',
-                    padding: '1px 6px',
-                    borderRadius: '4px',
-                    fontSize: '11px',
-                  }}
-                >
+                <span className="widget-type-tag" style={{ color: 'var(--read-text)' }}>
                   → {String(node.returnValue)}
                 </span>
               )}
             </div>
 
-            {/* Memo Hit Tag */}
-            {isMemoHit && (
-              <span
-                style={{
-                  fontSize: '10px',
-                  color: '#34d399',
-                  fontWeight: 700,
-                  marginTop: '2px',
-                }}
-              >
-                ★ CACHED
-              </span>
-            )}
+            {isMemoHit && <span className="step-tag step-tag-memo_hit">MEMO</span>}
           </div>
         );
       })}

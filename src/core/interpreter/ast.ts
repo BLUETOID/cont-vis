@@ -13,6 +13,7 @@ export type ASTNodeType =
   | 'MemberAssignmentStatement'
   | 'TieAssignmentStatement'
   | 'IfStatement'
+  | 'SwitchStatement'
   | 'WhileStatement'
   | 'DoWhileStatement'
   | 'ForStatement'
@@ -33,6 +34,7 @@ export type ASTNodeType =
   | 'ConditionalExpression'
   | 'TypeCastExpression'
   | 'SequenceExpression'
+  | 'LambdaExpression'
   | 'Identifier'
   | 'Literal'
   | 'ArrayLiteral';
@@ -47,18 +49,25 @@ export interface ProgramNode extends BaseASTNode {
   body: BaseASTNode[];
 }
 
+export interface FunctionParam {
+  type: string;
+  name: string;
+  isRef?: boolean;
+  defaultValue?: BaseASTNode;
+}
+
 export interface FunctionDeclNode extends BaseASTNode {
   type: 'FunctionDeclaration';
   returnType: string;
   name: string;
-  params: { type: string; name: string }[];
+  params: FunctionParam[];
   body: BlockStatementNode;
 }
 
 export interface StructDeclNode extends BaseASTNode {
   type: 'StructDeclaration';
   name: string;
-  members: { type: string; name: string }[];
+  members: { type: string; name: string; defaultValue?: BaseASTNode }[];
 }
 
 export interface VariableDeclarator {
@@ -134,6 +143,18 @@ export interface IfStatementNode extends BaseASTNode {
   alternate?: BaseASTNode;
 }
 
+export interface SwitchCaseClause {
+  test: BaseASTNode | null; // null represents default:
+  consequent: BaseASTNode[];
+  line: number;
+}
+
+export interface SwitchStatementNode extends BaseASTNode {
+  type: 'SwitchStatement';
+  discriminant: BaseASTNode;
+  cases: SwitchCaseClause[];
+}
+
 export interface WhileStatementNode extends BaseASTNode {
   type: 'WhileStatement';
   condition: BaseASTNode;
@@ -157,6 +178,7 @@ export interface ForStatementNode extends BaseASTNode {
 export interface RangeForStatementNode extends BaseASTNode {
   type: 'RangeForStatement';
   varType: string;
+  isRef?: boolean;
   varName?: string;
   bindings?: string[];
   iterable: BaseASTNode;
@@ -242,6 +264,7 @@ export interface LiteralNode extends BaseASTNode {
   type: 'Literal';
   value: any;
   raw: string;
+  isChar?: boolean;
 }
 
 export interface ArrayLiteralNode extends BaseASTNode {
@@ -258,4 +281,10 @@ export interface TypeCastExpressionNode extends BaseASTNode {
 export interface SequenceExpressionNode extends BaseASTNode {
   type: 'SequenceExpression';
   expressions: BaseASTNode[];
+}
+
+export interface LambdaExpressionNode extends BaseASTNode {
+  type: 'LambdaExpression';
+  params: FunctionParam[];
+  body: BlockStatementNode;
 }

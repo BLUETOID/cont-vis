@@ -1,5 +1,5 @@
 /**
- * Time-Travel Playback Controls & Timeline Scrubber
+ * Time-Travel Playback Controls, Timeline Scrubber, and Step Granularity Toggle
  */
 
 import React, { useEffect } from 'react';
@@ -10,11 +10,14 @@ import {
   SkipForward,
   ChevronLeft,
   ChevronRight,
-  Gauge,
 } from 'lucide-react';
 import type { DPTraceSnapshot } from '../../types/dp';
+import type { StepKind } from '../../types/visualizer';
+
+export type StepGranularity = 'detailed' | 'mutations';
 
 interface ControlsProps {
+  visibleIndices: number[];
   trace: DPTraceSnapshot[];
   currentStepIndex: number;
   onSelectStep: (index: number) => void;
@@ -22,9 +25,26 @@ interface ControlsProps {
   onTogglePlay: () => void;
   playbackSpeed: number;
   onChangeSpeed: (speed: number) => void;
+  granularity: StepGranularity;
+  onChangeGranularity: (mode: StepGranularity) => void;
 }
 
+const STEP_LABELS: Record<StepKind, string> = {
+  decl: 'DECL',
+  assign: 'WRITE',
+  branch: 'BRANCH',
+  loop_cond: 'LOOP',
+  loop_update: 'STEP',
+  container: 'STL',
+  io: 'IO',
+  call: 'CALL',
+  return: 'RET',
+  control: 'CTRL',
+  complete: 'EXIT',
+};
+
 export const Controls: React.FC<ControlsProps> = ({
+  visibleIndices,
   trace,
   currentStepIndex,
   onSelectStep,
@@ -32,177 +52,159 @@ export const Controls: React.FC<ControlsProps> = ({
   onTogglePlay,
   playbackSpeed,
   onChangeSpeed,
+  granularity,
+  onChangeGranularity,
 }) => {
-  const totalSteps = trace.length;
+  const totalVisible = visibleIndices.length;
+  const currentPos = Math.max(
+    0,
+    visibleIndices.findIndex((idx) => idx >= currentStepIndex)
+  );
+  const clampedPos = totalVisible > 0 ? Math.min(currentPos, totalVisible - 1) : 0;
   const currentSnapshot = trace[currentStepIndex];
 
-  // Auto-play animation timer
   useEffect(() => {
     if (!isPlaying) return;
-    if (currentStepIndex >= totalSteps - 1) {
+    if (totalVisible === 0 || clampedPos >= totalVisible - 1) {
       onTogglePlay();
       return;
     }
 
     const interval = setInterval(() => {
-      onSelectStep(Math.min(currentStepIndex + 1, totalSteps - 1));
-    }, 600 / playbackSpeed);
+      const nextPos = Math.min(clampedPos + 1, totalVisible - 1);
+      onSelectStep(visibleIndices[nextPos]);
+    }, 520 / playbackSpeed);
 
     return () => clearInterval(interval);
-  }, [isPlaying, currentStepIndex, totalSteps, playbackSpeed, onTogglePlay, onSelectStep]);
+  }, [isPlaying, clampedPos, totalVisible, playbackSpeed, onTogglePlay, onSelectStep, visibleIndices]);
 
-  const getPhaseBadge = (phase?: string) => {
-    switch (phase) {
-      case 'init':
-        return <span className="badge badge-amber">Init & Base Cases</span>;
-      case 'memo_hit':
-        return <span className="badge badge-emerald pulse-memo">★ Memo Cache Hit</span>;
-      case 'compute':
-        return <span className="badge badge-violet">State Computation</span>;
-      case 'complete':
-        return <span className="badge badge-cyan">✓ Complete</span>;
-      default:
-        return <span className="badge badge-violet">Stepping</span>;
-    }
+  const jumpToPos = (pos: number) => {
+    if (totalVisible === 0) return;
+    const bounded = Math.max(0, Math.min(pos, totalVisible - 1));
+    onSelectStep(visibleIndices[bounded]);
   };
 
+  const stepKind: StepKind = currentSnapshot?.stepKind ?? 'assign';
+  const badgeText =
+    currentSnapshot?.phase === 'memo_hit' ? 'MEMO' : STEP_LABELS[stepKind] ?? 'STEP';
+  const badgeClass =
+    currentSnapshot?.phase === 'memo_hit' ? 'step-tag-memo_hit' : `step-tag-${stepKind}`;
+
   return (
-    <footer
-      style={{
-        height: 'var(--controls-height)',
-        background: 'var(--bg-secondary)',
-        borderTop: '1px solid var(--border-subtle)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '0 20px',
-        gap: '20px',
-        zIndex: 90,
-      }}
-    >
-      {/* Playback Buttons */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+    <footer className="controls-footer">
+      <div className="controls-transport">
         <button
-          onClick={() => onSelectStep(0)}
-          disabled={currentStepIndex === 0 || totalSteps === 0}
-          className="btn-secondary"
-          title="Jump to Start"
-          style={{ padding: '6px 8px' }}
+          type="button"
+          className="btn btn-icon"
+          onClick={() => jumpToPos(0)}
+          disabled={clampedPos === 0 || totalVisible === 0}
+          title="First step (Home)"
+          aria-label="First step"
         >
-          <SkipBack size={16} />
+          <SkipBack size={14} />
         </button>
 
         <button
-          onClick={() => onSelectStep(Math.max(0, currentStepIndex - 1))}
-          disabled={currentStepIndex === 0 || totalSteps === 0}
-          className="btn-secondary"
-          title="Previous Step (Left Arrow)"
-          style={{ padding: '6px 8px' }}
+          type="button"
+          className="btn btn-icon"
+          onClick={() => jumpToPos(clampedPos - 1)}
+          disabled={clampedPos === 0 || totalVisible === 0}
+          title="Previous step (Left Arrow)"
+          aria-label="Previous step"
         >
-          <ChevronLeft size={16} />
+          <ChevronLeft size={15} />
         </button>
 
         <button
+          type="button"
+          className="btn btn-primary"
           onClick={onTogglePlay}
-          disabled={totalSteps === 0}
-          className="btn-primary"
-          style={{
-            padding: '6px 16px',
-            minWidth: '90px',
-            justifyContent: 'center',
-          }}
-          title="Play / Pause (Spacebar)"
+          disabled={totalVisible === 0}
+          style={{ minWidth: '76px' }}
+          title="Play / Pause (Space)"
         >
-          {isPlaying ? (
-            <>
-              <Pause size={16} /> Pause
-            </>
-          ) : (
-            <>
-              <Play size={16} fill="#fff" /> Play
-            </>
-          )}
+          {isPlaying ? <Pause size={13} /> : <Play size={13} fill="currentColor" />}
+          <span>{isPlaying ? 'Pause' : 'Play'}</span>
         </button>
 
         <button
-          onClick={() => onSelectStep(Math.min(totalSteps - 1, currentStepIndex + 1))}
-          disabled={currentStepIndex >= totalSteps - 1 || totalSteps === 0}
-          className="btn-secondary"
-          title="Next Step (Right Arrow)"
-          style={{ padding: '6px 8px' }}
+          type="button"
+          className="btn btn-icon"
+          onClick={() => jumpToPos(clampedPos + 1)}
+          disabled={clampedPos >= totalVisible - 1 || totalVisible === 0}
+          title="Next step (Right Arrow)"
+          aria-label="Next step"
         >
-          <ChevronRight size={16} />
+          <ChevronRight size={15} />
         </button>
 
         <button
-          onClick={() => onSelectStep(totalSteps - 1)}
-          disabled={currentStepIndex >= totalSteps - 1 || totalSteps === 0}
-          className="btn-secondary"
-          title="Jump to Final Solution"
-          style={{ padding: '6px 8px' }}
+          type="button"
+          className="btn btn-icon"
+          onClick={() => jumpToPos(totalVisible - 1)}
+          disabled={clampedPos >= totalVisible - 1 || totalVisible === 0}
+          title="Final step (End)"
+          aria-label="Final step"
         >
-          <SkipForward size={16} />
+          <SkipForward size={14} />
         </button>
       </div>
 
-      {/* Scrubber Slider & Step Status */}
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '650px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, fontFamily: 'var(--font-mono)' }}>
-              Step {totalSteps > 0 ? currentStepIndex + 1 : 0} / {totalSteps}
+      <div className="controls-scrubber">
+        <div className="scrubber-meta">
+          <div className="scrubber-meta-left">
+            <span className="step-counter">
+              Step {totalVisible > 0 ? clampedPos + 1 : 0} / {totalVisible}
             </span>
-            {currentSnapshot && getPhaseBadge(currentSnapshot.phase)}
+            {currentSnapshot && (
+              <>
+                <span className={`step-tag ${badgeClass}`}>{badgeText}</span>
+                <span className="panel-caption">L{currentSnapshot.line}</span>
+              </>
+            )}
           </div>
-          <span
-            style={{
-              fontSize: '12px',
-              color: 'var(--text-secondary)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: '350px',
-            }}
-            title={currentSnapshot?.explanation}
-          >
-            {currentSnapshot?.explanation || 'Ready to run.'}
+          <span className="scrubber-explanation" title={currentSnapshot?.explanation}>
+            {currentSnapshot?.explanation || 'Ready'}
           </span>
         </div>
 
-        {/* Range Slider */}
         <input
           type="range"
+          className="timeline-slider"
           min={0}
-          max={Math.max(0, totalSteps - 1)}
-          value={currentStepIndex}
-          onChange={(e) => onSelectStep(Number(e.target.value))}
-          disabled={totalSteps <= 1}
-          style={{
-            width: '100%',
-            height: '6px',
-            accentColor: 'var(--accent-emerald)',
-            cursor: totalSteps > 1 ? 'pointer' : 'default',
-          }}
+          max={Math.max(0, totalVisible - 1)}
+          value={clampedPos}
+          onChange={(e) => jumpToPos(Number(e.target.value))}
+          disabled={totalVisible <= 1}
+          aria-label="Execution timeline"
         />
       </div>
 
-      {/* Speed Slider */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-        <Gauge size={16} color="var(--text-muted)" />
-        <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 500 }}>Speed:</span>
+      <div className="controls-right">
+        <div className="segmented" role="group" aria-label="Step granularity">
+          <button
+            type="button"
+            className={`segmented-btn ${granularity === 'detailed' ? 'segmented-btn-active' : ''}`}
+            onClick={() => onChangeGranularity('detailed')}
+            title="Show every line: branches, loop conditions, increments, mutations, and I/O"
+          >
+            Detailed
+          </button>
+          <button
+            type="button"
+            className={`segmented-btn ${granularity === 'mutations' ? 'segmented-btn-active' : ''}`}
+            onClick={() => onChangeGranularity('mutations')}
+            title="Skip loop condition checks; jump between assignments, STL ops, and I/O"
+          >
+            Mutations
+          </button>
+        </div>
+
         <select
+          className="select-input"
           value={playbackSpeed}
           onChange={(e) => onChangeSpeed(Number(e.target.value))}
-          style={{
-            background: 'var(--bg-tertiary)',
-            color: 'var(--text-primary)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '4px 8px',
-            fontSize: '12px',
-            cursor: 'pointer',
-            outline: 'none',
-          }}
+          aria-label="Playback speed"
         >
           <option value={0.5}>0.5x</option>
           <option value={1}>1.0x</option>

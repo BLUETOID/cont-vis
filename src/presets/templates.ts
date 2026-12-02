@@ -15,6 +15,39 @@ export interface CodeTemplate {
 
 export const CODE_TEMPLATES: CodeTemplate[] = [
   {
+    id: 'multiset-towers',
+    title: 'Multiset & Iterators (Patience Sorting / Towers)',
+    category: 'array',
+    description: 'Uses multiset<int>, upper_bound(), auto iterators, it == mset.end(), and single-element erase(it)',
+    defaultStdin: '5\n3 8 2 1 5',
+    code: `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n;
+    cin >> n;
+    vector<int> arr(n);
+    for (int i = 0; i < n; i++) {
+        cin >> arr[i];
+    }
+
+    multiset<int> mset;
+    for (int i = 0; i < n; i++) {
+        auto it = mset.upper_bound(arr[i]);
+        if (it == mset.end()) {
+            mset.insert(arr[i]);
+        } else {
+            mset.erase(it);
+            mset.insert(arr[i]);
+        }
+    }
+
+    cout << mset.size() << "\\n";
+    return 0;
+}
+`,
+  },
+  {
     id: 'cpp-features',
     title: 'Modern C++ (Range-For, Assign, Emplace, Tie)',
     category: 'array',

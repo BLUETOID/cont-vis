@@ -25,12 +25,16 @@ export function runCppDPInterpreter(
       stdout: result.stdout,
       finalAnswer: result.finalAnswer,
       error: result.error,
+      errorLine: result.errorLine,
     };
   } catch (err: any) {
+    const message = err?.message || 'Syntax or runtime error during interpretation';
+    const match = message.match(/line\s+(\d+)/i);
     return {
       trace: [],
       stdout: '',
-      error: err.message || 'Syntax or runtime error during interpretation',
+      error: message,
+      errorLine: match ? Number(match[1]) : undefined,
     };
   }
 }

@@ -1,18 +1,17 @@
 /**
- * Multi-Data-Structure Reactive Canvas
- * Renders active data structures (arrays, matrices, stacks, queues, maps, scalars)
- * Clean, flat, high-performance styling without glow effects
+ * Multi-Data-Structure Reactive Stage
+ * Renders all active containers (vectors, ordered sets/multisets, stacks, queues, maps, matrices)
+ * in a clean, scrollable debugger grid without accidental drag-away.
  */
 
 import React from 'react';
 import type { DPTraceSnapshot } from '../../types/dp';
 import { ArrayWidget } from './ArrayWidget';
+import { OrderedSetWidget } from './OrderedSetWidget';
 import { MatrixWidget } from './MatrixWidget';
 import { StackWidget } from './StackWidget';
 import { QueueWidget } from './QueueWidget';
 import { MapWidget } from './MapWidget';
-import { ScalarWatchWidget } from './ScalarWatchWidget';
-import { Code, Terminal } from 'lucide-react';
 
 interface DataStructureCanvasProps {
   snapshot?: DPTraceSnapshot;
@@ -21,126 +20,64 @@ interface DataStructureCanvasProps {
 export const DataStructureCanvas: React.FC<DataStructureCanvasProps> = ({ snapshot }) => {
   if (!snapshot) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '40px 30px',
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: '8px',
-          maxWidth: '480px',
-          textAlign: 'center',
-        }}
-      >
-        <Code size={30} color="#10b981" style={{ marginBottom: '12px' }} />
-        <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-bright)', marginBottom: '6px' }}>
-          Code-Driven Visualizer
-        </h3>
-        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          Write any C++ code or select a template above. Click <strong>Run Code (Ctrl+↵)</strong> to execute and visualize data structures.
+      <div className="empty-state-box">
+        <h3>Ready to trace C++</h3>
+        <p>
+          Edit the code on the left or choose a preset, then press{' '}
+          <span className="inline-mono">Ctrl + Enter</span> to run and step through execution.
         </p>
       </div>
     );
   }
 
   const arrays = Object.values(snapshot.arrays || {});
+  const sets = Object.values(snapshot.sets || {});
   const matrices = Object.values(snapshot.matrices || {});
   const stacks = Object.values(snapshot.stacks || {});
   const queues = Object.values(snapshot.queues || {});
   const maps = Object.values(snapshot.maps || {});
-  const scalars = snapshot.scalars || {};
 
-  const totalStructures =
-    arrays.length +
-    matrices.length +
-    stacks.length +
-    queues.length +
-    maps.length +
-    (Object.keys(scalars).length > 0 ? 1 : 0);
+  const totalContainers =
+    arrays.length + sets.length + matrices.length + stacks.length + queues.length + maps.length;
 
-  if (totalStructures === 0) {
+  if (totalContainers === 0) {
     return (
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '40px 30px',
-          background: 'var(--bg-card)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: '8px',
-          maxWidth: '480px',
-          textAlign: 'center',
-        }}
-      >
-        <Terminal size={30} color="#10b981" style={{ marginBottom: '12px' }} />
-        <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-bright)', marginBottom: '6px' }}>
-          Execution Completed
-        </h3>
-        <p style={{ fontSize: '12px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-          No active data structures were declared in this step.
+      <div className="empty-state-box">
+        <h3>No containers declared on this step</h3>
+        <p>
+          Scalar variables and loop counters are tracked in the <strong>Variables</strong> table
+          above. Step forward to inspect vectors, multisets, stacks, queues, maps, or matrices as
+          they are created.
         </p>
       </div>
     );
   }
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '16px',
-        padding: '16px',
-        maxWidth: '1200px',
-      }}
-    >
-      {/* Top Row: Scalar Watch if available */}
-      {Object.keys(scalars).length > 0 && (
-        <ScalarWatchWidget scalars={scalars} />
-      )}
+    <div className="structures-grid">
+      {arrays.map((arr) => (
+        <ArrayWidget key={arr.name} state={arr} pointers={snapshot.pointers} />
+      ))}
 
-      {/* Main Grid: Data Structure Cards */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '16px',
-          alignItems: 'flex-start',
-        }}
-      >
-        {/* 1D Arrays */}
-        {arrays.map((arr) => (
-          <ArrayWidget
-            key={arr.name}
-            state={arr}
-            pointers={snapshot.pointers}
-          />
-        ))}
+      {sets.map((s) => (
+        <OrderedSetWidget key={s.name} state={s} />
+      ))}
 
-        {/* Stacks */}
-        {stacks.map((st) => (
-          <StackWidget key={st.name} state={st} />
-        ))}
+      {stacks.map((st) => (
+        <StackWidget key={st.name} state={st} />
+      ))}
 
-        {/* Queues */}
-        {queues.map((q) => (
-          <QueueWidget key={q.name} state={q} />
-        ))}
+      {queues.map((q) => (
+        <QueueWidget key={q.name} state={q} />
+      ))}
 
-        {/* Hash Maps */}
-        {maps.map((mp) => (
-          <MapWidget key={mp.name} state={mp} />
-        ))}
+      {maps.map((mp) => (
+        <MapWidget key={mp.name} state={mp} />
+      ))}
 
-        {/* 2D Matrices */}
-        {matrices.map((mat) => (
-          <MatrixWidget key={mat.name} state={mat} />
-        ))}
-      </div>
+      {matrices.map((mat) => (
+        <MatrixWidget key={mat.name} state={mat} />
+      ))}
     </div>
   );
 };

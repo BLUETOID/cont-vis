@@ -2,6 +2,19 @@
  * Dynamic Programming State & Visualization Type Definitions
  */
 
+import type {
+  ArrayVisualState,
+  MapVisualState,
+  MatrixVisualState,
+  PointerVisualState,
+  QueueVisualState,
+  ScalarVariables,
+  SetVisualState,
+  StackVisualState,
+  StepKind,
+  VariableWatchEntry,
+} from './visualizer';
+
 export interface DPPosition {
   row: number;
   col: number;
@@ -79,6 +92,7 @@ export interface DPTraceSnapshot {
   step: number;
   line: number;
   phase: DPPhase;
+  stepKind?: StepKind;
   explanation: string;
   callStack: CallStackFrame[];
   dpTable: DPTableState | null;
@@ -88,13 +102,15 @@ export interface DPTraceSnapshot {
   stdout: string;
 
   // Rich General-Purpose Visualizer components
-  arrays?: Record<string, { name: string; values: any[]; activeIndices: number[]; readIndices: number[] }>;
-  matrices?: Record<string, { name: string; rows: number; cols: number; values: any[][]; activeCell?: { r: number; c: number }; readCells?: { r: number; c: number }[] }>;
-  stacks?: Record<string, { name: string; items: any[]; topIndex: number; lastAction?: 'push' | 'pop' | 'top' | 'idle' }>;
-  queues?: Record<string, { name: string; items: any[]; lastAction?: 'push' | 'pop' | 'front' | 'idle' }>;
-  maps?: Record<string, { name: string; entries: [any, any][]; activeKey?: any }>;
-  pointers?: Record<string, { name: string; value: number; targetDataStructure?: string }>;
-  scalars?: Record<string, string | number | boolean>;
+  arrays?: Record<string, ArrayVisualState>;
+  sets?: Record<string, SetVisualState>;
+  matrices?: Record<string, MatrixVisualState>;
+  stacks?: Record<string, StackVisualState>;
+  queues?: Record<string, QueueVisualState>;
+  maps?: Record<string, MapVisualState>;
+  pointers?: Record<string, PointerVisualState>;
+  scalars?: ScalarVariables;
+  variables?: VariableWatchEntry[];
 }
 
 export interface DPExecutionResult {

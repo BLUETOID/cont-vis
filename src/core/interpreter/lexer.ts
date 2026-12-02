@@ -16,6 +16,7 @@ export interface Token {
   value: string;
   line: number;
   col: number;
+  isChar?: boolean;
 }
 
 const KEYWORDS = new Set([
@@ -32,16 +33,24 @@ const KEYWORDS = new Set([
   'auto',
   'string',
   'vector',
+  'array',
+  'bitset',
   'pair',
   'map',
+  'unordered_map',
   'set',
+  'unordered_set',
   'multiset',
   'priority_queue',
   'deque',
   'queue',
   'stack',
+  'function',
   'if',
   'else',
+  'switch',
+  'case',
+  'default',
   'for',
   'while',
   'do',
@@ -50,6 +59,10 @@ const KEYWORDS = new Set([
   'continue',
   'struct',
   'const',
+  'constexpr',
+  'static',
+  'inline',
+  'static_cast',
   'true',
   'false',
   'nullptr',
@@ -70,8 +83,8 @@ export function tokenize(source: string): Token[] {
   let line = 1;
   let col = 1;
 
-  function peek(): string {
-    return pos < source.length ? source[pos] : '';
+  function peek(offset: number = 0): string {
+    return pos + offset < source.length ? source[pos + offset] : '';
   }
 
   function advance(): string {
@@ -95,7 +108,7 @@ export function tokenize(source: string): Token[] {
     }
 
     // Single-line comment
-    if (ch === '/' && pos + 1 < source.length && source[pos + 1] === '/') {
+    if (ch === '/' && peek(1) === '/') {
       while (pos < source.length && peek() !== '\n') {
         advance();
       }
@@ -103,11 +116,11 @@ export function tokenize(source: string): Token[] {
     }
 
     // Multi-line comment
-    if (ch === '/' && pos + 1 < source.length && source[pos + 1] === '*') {
+    if (ch === '/' && peek(1) === '*') {
       advance();
       advance();
       while (pos < source.length) {
-        if (peek() === '*' && pos + 1 < source.length && source[pos + 1] === '/') {
+        if (peek() === '*' && peek(1) === '/') {
           advance();
           advance();
           break;
@@ -117,7 +130,7 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    // Preprocessor directive (#include, #define, using namespace std)
+    // Any remaining preprocessor directive
     if (ch === '#') {
       while (pos < source.length && peek() !== '\n') {
         advance();
@@ -128,7 +141,7 @@ export function tokenize(source: string): Token[] {
     const startLine = line;
     const startCol = col;
 
-    // String literal
+    // String or character literal
     if (ch === '"' || ch === "'") {
       const quote = advance();
       let str = '';
@@ -138,35 +151,61 @@ export function tokenize(source: string): Token[] {
           const esc = advance();
           if (esc === 'n') str += '\n';
           else if (esc === 't') str += '\t';
+          else if (esc === 'r') str += '\r';
+          else if (esc === '0') str += '\0';
           else str += esc;
         } else {
           str += advance();
         }
       }
       if (pos < source.length && peek() === quote) {
-        advance(); // closing quote
+        advance();
       }
-      tokens.push({ type: 'STRING', value: str, line: startLine, col: startCol });
+      tokens.push({
+        type: 'STRING',
+        value: str,
+        line: startLine,
+        col: startCol,
+        isChar: quote === "'",
+      });
       continue;
     }
 
-    // Number literal (supports integers, decimals, scientific 1e9, and suffixes LL, ULL, etc.)
+    // Number literal: hex (0x...), binary (0b...), decimal, scientific (1e9), digit separators (1'000), suffixes (LL, ULL)
     if (/\d/.test(ch)) {
       let numStr = '';
-      while (pos < source.length && /[\d.]/.test(peek())) {
+      if (ch === '0' && (peek(1) === 'x' || peek(1) === 'X')) {
         numStr += advance();
-      }
-      if (/[eE]/.test(peek())) {
         numStr += advance();
-        if (peek() === '+' || peek() === '-') {
-          numStr += advance();
+        while (pos < source.length && /[0-9a-fA-F']/.test(peek())) {
+          const c = advance();
+          if (c !== "'") numStr += c;
         }
-        while (pos < source.length && /\d/.test(peek())) {
+      } else if (ch === '0' && (peek(1) === 'b' || peek(1) === 'B')) {
+        numStr += advance();
+        numStr += advance();
+        while (pos < source.length && /[01']/.test(peek())) {
+          const c = advance();
+          if (c !== "'") numStr += c;
+        }
+      } else {
+        while (pos < source.length && /[\d.']/.test(peek())) {
+          const c = advance();
+          if (c !== "'") numStr += c;
+        }
+        if (/[eE]/.test(peek())) {
           numStr += advance();
+          if (peek() === '+' || peek() === '-') {
+            numStr += advance();
+          }
+          while (pos < source.length && /[\d']/.test(peek())) {
+            const c = advance();
+            if (c !== "'") numStr += c;
+          }
         }
       }
-      // Consume integer suffixes: LL, ll, ULL, ull, L, l, U, u
-      while (pos < source.length && /[uUlL]/.test(peek())) {
+      // Consume integer/float suffixes: LL, ll, ULL, ull, L, l, U, u, f, F
+      while (pos < source.length && /[uUlLfF]/.test(peek())) {
         advance();
       }
       tokens.push({ type: 'NUMBER', value: numStr, line: startLine, col: startCol });
@@ -180,16 +219,14 @@ export function tokenize(source: string): Token[] {
         ident += advance();
       }
 
-      // Skip namespace qualifiers like std::
       if (ident === 'using' && peek() === ' ') {
-        // skip `using namespace std;`
         while (pos < source.length && peek() !== ';') {
           advance();
         }
         if (peek() === ';') advance();
         continue;
       }
-      if (ident === 'std' && peek() === ':' && pos + 1 < source.length && source[pos + 1] === ':') {
+      if (ident === 'std' && peek() === ':' && peek(1) === ':') {
         advance();
         advance();
         continue;
@@ -200,10 +237,9 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
-    // Multi-character operators
-    // Three-character operators (must check before two-character)
+    // Three-character operators
     const threeChars = source.slice(pos, pos + 3);
-    if (['<<=', '>>='].includes(threeChars)) {
+    if (threeChars === '<<=' || threeChars === '>>=') {
       advance();
       advance();
       advance();
@@ -211,6 +247,7 @@ export function tokenize(source: string): Token[] {
       continue;
     }
 
+    // Two-character operators
     const twoChars = source.slice(pos, pos + 2);
     if (
       [

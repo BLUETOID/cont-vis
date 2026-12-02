@@ -1,12 +1,6 @@
 /**
  * C++ Preprocessor for Competitive Programming & Modern C++
- * Handles:
- * - #include (e.g. <bits/stdc++.h>, <iostream>)
- * - #define macros (object-like and function-like, e.g. #define int long long, pb, fi, se, all(x), sz(x), rep(i, a, b))
- * - typedef declarations (e.g. typedef long long ll; typedef pair<int, int> pii;)
- * - using type alias declarations (e.g. using ll = long long; using pii = pair<int, int>;)
- * - using namespace std;
- * - signed main() / int32_t main() idiom when #define int long long is active
+ * Preserves exact 1-to-1 line numbering for editor/debugger synchronization.
  */
 
 function replaceOutsideStrings(
@@ -14,12 +8,10 @@ function replaceOutsideStrings(
   regex: RegExp,
   replacement: string | ((...args: any[]) => string)
 ): string {
-  // Split by string literals to prevent replacing inside strings
   const stringRegex = /("(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*')/g;
   const parts = code.split(stringRegex);
 
   for (let i = 0; i < parts.length; i += 2) {
-    // Even indices are code outside of string literals
     parts[i] = (parts[i] as any).replaceAll(regex, replacement as any);
   }
 
@@ -27,13 +19,13 @@ function replaceOutsideStrings(
 }
 
 export function preprocessCpp(source: string): string {
-  let lines = source.split('\n');
+  const lines = source.split('\n');
   const objectMacros = new Map<string, string>();
   const functionMacros: { name: string; params: string[]; body: string }[] = [];
   const typeAliases = new Map<string, string>();
   let hasDefineIntLongLong = false;
 
-  // Pre-seed common CP typedefs / aliases that are standard in competitive programming
+  // Standard competitive programming typedefs / aliases
   typeAliases.set('ll', 'long long');
   typeAliases.set('ull', 'unsigned long long');
   typeAliases.set('pii', 'pair<int, int>');
@@ -48,8 +40,15 @@ export function preprocessCpp(source: string): string {
     const rawLine = lines[idx];
     const trimmed = rawLine.trim();
 
-    // 1. #include directive (including #include <bits/stdc++.h>)
-    if (trimmed.startsWith('#include')) {
+    // 1. Preprocessor directives (#include, #pragma, #ifdef, #ifndef, #endif, #undef)
+    if (
+      trimmed.startsWith('#include') ||
+      trimmed.startsWith('#pragma') ||
+      trimmed.startsWith('#ifdef') ||
+      trimmed.startsWith('#ifndef') ||
+      trimmed.startsWith('#endif') ||
+      trimmed.startsWith('#undef')
+    ) {
       processedLines.push('');
       continue;
     }
@@ -58,14 +57,12 @@ export function preprocessCpp(source: string): string {
     if (trimmed.startsWith('#define')) {
       const rest = trimmed.slice(7).trim();
 
-      // Check special case: #define int long long
       if (/^int\s+long\s+long\s*$/.test(rest)) {
         hasDefineIntLongLong = true;
         processedLines.push('');
         continue;
       }
 
-      // Check function-like macro: #define all(x) (x).begin(), (x).end()
       const fnMacroMatch = rest.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s*\(([^)]*)\)\s+(.*)$/);
       if (fnMacroMatch) {
         const name = fnMacroMatch[1];
@@ -76,7 +73,6 @@ export function preprocessCpp(source: string): string {
         continue;
       }
 
-      // Object-like macro: #define NAME REPLACEMENT
       const objMacroMatch = rest.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\s+(.*)$/);
       if (objMacroMatch) {
         const name = objMacroMatch[1];
@@ -90,22 +86,18 @@ export function preprocessCpp(source: string): string {
       continue;
     }
 
-    // 3. typedef declarations: typedef long long ll; or typedef pair<int, int> pii;
+    // 3. typedef declarations
     const typedefMatch = trimmed.match(/^typedef\s+(.+)\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;\s*$/);
     if (typedefMatch) {
-      const targetType = typedefMatch[1].trim();
-      const alias = typedefMatch[2].trim();
-      typeAliases.set(alias, targetType);
+      typeAliases.set(typedefMatch[2].trim(), typedefMatch[1].trim());
       processedLines.push('');
       continue;
     }
 
-    // 4. using alias declarations: using ll = long long; or using pii = pair<int, int>;
+    // 4. using alias declarations
     const usingAliasMatch = trimmed.match(/^using\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)\s*;\s*$/);
     if (usingAliasMatch) {
-      const alias = usingAliasMatch[1].trim();
-      const targetType = usingAliasMatch[2].trim();
-      typeAliases.set(alias, targetType);
+      typeAliases.set(usingAliasMatch[1].trim(), usingAliasMatch[2].trim());
       processedLines.push('');
       continue;
     }
@@ -121,25 +113,19 @@ export function preprocessCpp(source: string): string {
 
   let code = processedLines.join('\n');
 
-  // Handle #define int long long
   if (hasDefineIntLongLong) {
-    // If the code uses signed main() or int32_t main(), normalize it to int main()
     code = replaceOutsideStrings(code, /\b(signed|int32_t)\s+main\s*\(/g, 'int main(');
-
-    // Replace all other 'int' with 'long long' except 'int main('
     code = replaceOutsideStrings(code, /\bint\b(?!\s*main\s*\()/g, 'long long');
   }
 
   // Common CP function macros
-  // 1. all(x) -> (x).begin(), (x).end() or x.begin(), x.end()
   code = replaceOutsideStrings(code, /\ball\s*\(\s*([^()]+)\s*\)/g, '($1).begin(), ($1).end()');
-
-  // 2. sz(x) -> (int)((x).size())
+  code = replaceOutsideStrings(code, /\brall\s*\(\s*([^()]+)\s*\)/g, '($1).rbegin(), ($1).rend()');
   code = replaceOutsideStrings(code, /\bsz\s*\(\s*([^()]+)\s*\)/g, '(int)(($1).size())');
 
-  // Apply custom function macros
+  // Custom function macros
   for (const fn of functionMacros) {
-    if (fn.name === 'all' || fn.name === 'sz') continue; // already handled
+    if (fn.name === 'all' || fn.name === 'rall' || fn.name === 'sz') continue;
     const regex = new RegExp(`\\b${fn.name}\\s*\\(([^)]*)\\)`, 'g');
     code = replaceOutsideStrings(code, regex, (_fullMatch: string, argsStr: string) => {
       const args = argsStr.split(',').map((a) => a.trim());
@@ -153,14 +139,28 @@ export function preprocessCpp(source: string): string {
     });
   }
 
-  // Apply object macros (e.g. pb -> push_back, fi -> first, se -> second, INF -> 1e18)
+  // Object macros
   for (const [name, replacement] of objectMacros.entries()) {
     const regex = new RegExp(`\\b${name}\\b`, 'g');
     code = replaceOutsideStrings(code, regex, replacement);
   }
 
-  // Apply typedefs & using aliases (e.g. ll -> long long, pii -> pair<int, int>)
-  for (const [alias, targetType] of typeAliases.entries()) {
+  // Standard <climits> constants if not overridden by user macros
+  const stdConstants: [string, string][] = [
+    ['INT_MAX', '2147483647'],
+    ['INT_MIN', '(-2147483648)'],
+    ['LLONG_MAX', '9007199254740991'],
+    ['LLONG_MIN', '(-9007199254740991)'],
+  ];
+  for (const [cname, cval] of stdConstants) {
+    if (!objectMacros.has(cname)) {
+      code = replaceOutsideStrings(code, new RegExp(`\\b${cname}\\b`, 'g'), cval);
+    }
+  }
+
+  // Type aliases (apply longest aliases first to avoid partial collisions)
+  const sortedAliases = Array.from(typeAliases.entries()).sort((a, b) => b[0].length - a[0].length);
+  for (const [alias, targetType] of sortedAliases) {
     const regex = new RegExp(`\\b${alias}\\b`, 'g');
     code = replaceOutsideStrings(code, regex, targetType);
   }

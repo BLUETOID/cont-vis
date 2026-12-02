@@ -1,5 +1,7 @@
 /**
  * Recursive Descent C++ Parser for DP Visualizer
+ * Supports competitive programming C++: STL templates, structs, forward declarations,
+ * switch/case, range-for with references, lambdas, static_cast, and compound assignments.
  */
 
 import type { Token, TokenType } from './lexer';
@@ -7,10 +9,14 @@ import type {
   BaseASTNode,
   ProgramNode,
   FunctionDeclNode,
+  FunctionParam,
+  StructDeclNode,
   BlockStatementNode,
   VariableDeclNode,
   VariableDeclarator,
   IfStatementNode,
+  SwitchStatementNode,
+  SwitchCaseClause,
   WhileStatementNode,
   DoWhileStatementNode,
   ForStatementNode,
@@ -34,22 +40,63 @@ import type {
   ConditionalExpressionNode,
   TypeCastExpressionNode,
   SequenceExpressionNode,
+  LambdaExpressionNode,
   IdentifierNode,
   LiteralNode,
   ArrayLiteralNode,
   EmptyStatementNode,
 } from './ast';
 
+const KNOWN_TYPE_NAMES = new Set([
+  'int',
+  'bool',
+  'void',
+  'auto',
+  'string',
+  'vector',
+  'array',
+  'bitset',
+  'pair',
+  'map',
+  'unordered_map',
+  'set',
+  'unordered_set',
+  'multiset',
+  'stack',
+  'queue',
+  'deque',
+  'priority_queue',
+  'function',
+  'char',
+  'float',
+  'double',
+  'TreeNode',
+  'Node',
+  'll',
+  'ull',
+  'pii',
+  'pll',
+  'vi',
+  'vll',
+  'vpii',
+  'int32_t',
+  'int64_t',
+  'uint32_t',
+  'uint64_t',
+  'size_t',
+]);
+
 export class Parser {
   private tokens: Token[];
   private current: number = 0;
+  private customTypes: Set<string> = new Set();
 
   constructor(tokens: Token[]) {
     this.tokens = tokens;
   }
 
-  private peek(): Token {
-    return this.tokens[this.current] || { type: 'EOF', value: '', line: 0, col: 0 };
+  private peek(offset: number = 0): Token {
+    return this.tokens[this.current + offset] || { type: 'EOF', value: '', line: 0, col: 0 };
   }
 
   private previous(): Token {
@@ -115,32 +162,48 @@ export class Parser {
   }
 
   private parseTopLevelDeclaration(): BaseASTNode | null {
-    // Semicolon
     if (this.match('PUNCTUATION', ';')) {
       return null;
     }
 
-    // Function or Global Variable
+    // Struct declaration
+    if (this.match('KEYWORD', 'struct')) {
+      return this.parseStructDeclaration(this.previous().line);
+    }
+
+    // Function, forward declaration, or Global Variable
     const typeStr = this.parseType();
     if (!typeStr) {
-      // Expression statement or other construct
       return this.parseStatement();
     }
 
     const nameToken = this.consume('IDENTIFIER', '', 'Expected name after type');
     const name = nameToken.value;
 
-    let isFunction = false;
+    let isFunctionDef = false;
+    let isFunctionProto = false;
     if (this.check('PUNCTUATION', '(')) {
-      // Lookahead to matching ')'
       let depth = 0;
       for (let i = this.current; i < this.tokens.length; i++) {
         if (this.tokens[i].value === '(') depth++;
         else if (this.tokens[i].value === ')') {
           depth--;
           if (depth === 0) {
-            if (this.tokens[i + 1]?.value === '{') {
-              isFunction = true;
+            const nextVal = this.tokens[i + 1]?.value;
+            if (nextVal === '{') {
+              isFunctionDef = true;
+            } else if (nextVal === ';') {
+              // Distinguish `int foo(int x);` prototype from `vector<int> v(n);` constructor
+              const inside = this.tokens[this.current + 1];
+              const looksLikeProto =
+                inside?.value === ')' ||
+                (inside &&
+                  (KNOWN_TYPE_NAMES.has(inside.value) ||
+                    this.customTypes.has(inside.value) ||
+                    ['const', 'long', 'unsigned', 'signed', 'short'].includes(inside.value)));
+              if (looksLikeProto && !typeStr.startsWith('vector') && !typeStr.startsWith('string')) {
+                isFunctionProto = true;
+              }
             }
             break;
           }
@@ -148,21 +211,76 @@ export class Parser {
       }
     }
 
-    if (isFunction) {
+    if (isFunctionProto) {
+      // Skip function forward declaration cleanly
+      this.advance(); // '('
+      let depth = 1;
+      while (!this.isAtEnd() && depth > 0) {
+        const t = this.advance();
+        if (t.value === '(') depth++;
+        else if (t.value === ')') depth--;
+      }
+      this.match('PUNCTUATION', ';');
+      return null;
+    }
+
+    if (isFunctionDef) {
       return this.parseFunctionDeclaration(typeStr, name, nameToken.line);
     }
 
-    // Otherwise it's a global variable declaration
     return this.parseVariableDeclarationRest(typeStr, name, nameToken.line);
   }
 
+  private parseStructDeclaration(line: number): StructDeclNode {
+    const name = this.consume('IDENTIFIER', '', 'Expected struct name').value;
+    this.customTypes.add(name);
+    this.consume('PUNCTUATION', '{', "Expected '{' after struct name");
+
+    const members: { type: string; name: string; defaultValue?: BaseASTNode }[] = [];
+    while (!this.check('PUNCTUATION', '}') && !this.isAtEnd()) {
+      if (this.match('PUNCTUATION', ';')) continue;
+      const memberType = this.parseType();
+      if (!memberType) {
+        // Skip unsupported struct method/constructor tokens until next ';' or '}'
+        if (this.check('PUNCTUATION', '{')) {
+          this.parseBlockStatement();
+        } else {
+          this.advance();
+        }
+        continue;
+      }
+      do {
+        const mName = this.consume('IDENTIFIER', '', 'Expected struct member name').value;
+        let defaultValue: BaseASTNode | undefined;
+        if (this.match('OPERATOR', '=')) {
+          defaultValue = this.parseExpression();
+        }
+        members.push({ type: memberType, name: mName, defaultValue });
+      } while (this.match('PUNCTUATION', ','));
+      this.consume('PUNCTUATION', ';', "Expected ';' after struct member");
+    }
+
+    this.consume('PUNCTUATION', '}', "Expected '}' after struct body");
+    this.match('PUNCTUATION', ';');
+
+    return {
+      type: 'StructDeclaration',
+      name,
+      members,
+      line,
+    };
+  }
+
   private parseType(): string | null {
-    while (this.match('KEYWORD', 'const')) {}
+    const savedStart = this.current;
+    while (this.match('KEYWORD', 'const', 'constexpr', 'static', 'inline')) {}
 
     const token = this.peek();
-    if (!token) return null;
+    if (!token || token.type === 'EOF') {
+      this.current = savedStart;
+      return null;
+    }
 
-    // Check multi-word types starting with 'long' (e.g. long long, long long int, long int, long double)
     if (token.value === 'long') {
       this.advance();
       let typeName = 'long';
@@ -183,7 +301,6 @@ export class Parser {
       return this.parseTypeSuffix(typeName);
     }
 
-    // Check multi-word types starting with 'unsigned'
     if (token.value === 'unsigned') {
       this.advance();
       let typeName = 'unsigned';
@@ -214,7 +331,6 @@ export class Parser {
       return this.parseTypeSuffix(typeName);
     }
 
-    // Check multi-word types starting with 'signed'
     if (token.value === 'signed') {
       this.advance();
       let typeName = 'signed';
@@ -228,7 +344,6 @@ export class Parser {
       return this.parseTypeSuffix(typeName);
     }
 
-    // Check multi-word types starting with 'short'
     if (token.value === 'short') {
       this.advance();
       let typeName = 'short';
@@ -239,70 +354,48 @@ export class Parser {
       return this.parseTypeSuffix(typeName);
     }
 
-    const KNOWN_TYPE_NAMES = new Set([
-      'int',
-      'bool',
-      'void',
-      'auto',
-      'string',
-      'vector',
-      'pair',
-      'map',
-      'unordered_map',
-      'set',
-      'unordered_set',
-      'multiset',
-      'stack',
-      'queue',
-      'deque',
-      'priority_queue',
-      'char',
-      'float',
-      'double',
-      'TreeNode',
-      'Node',
-      'll',
-      'ull',
-      'pii',
-      'pll',
-      'vi',
-      'vll',
-      'vpii',
-      'int32_t',
-      'int64_t',
-      'uint32_t',
-      'uint64_t',
-      'size_t',
-    ]);
-
-    if (KNOWN_TYPE_NAMES.has(token.value)) {
+    if (KNOWN_TYPE_NAMES.has(token.value) || this.customTypes.has(token.value)) {
       this.advance();
       return this.parseTypeSuffix(token.value);
     }
 
+    this.current = savedStart;
     return null;
   }
 
-  private parseTypeSuffix(typeName: string): string {
-    // Handle template like vector<int> or vector<vector<int>> or priority_queue<int, vector<int>, greater<int>>
-    if (this.match('OPERATOR', '<')) {
-      let nested = 1;
-      let inner = '<';
-      while (!this.isAtEnd() && nested > 0) {
-        const t = this.advance();
-        if (t.value === '<') nested++;
-        else if (t.value === '>') nested--;
-        else if (t.value === '>>') {
-          nested -= 2;
-          inner += '>>';
-          break;
-        }
+  private parseTemplateAngleBrackets(): string {
+    let nested = 1;
+    let inner = '<';
+    while (!this.isAtEnd() && nested > 0) {
+      const t = this.advance();
+      if (t.value === '<') {
+        nested++;
+        inner += '<';
+      } else if (t.value === '>') {
+        nested--;
+        inner += '>';
+      } else if (t.value === '>>') {
+        nested -= 2;
+        inner += '>>';
+      } else {
         inner += t.value;
       }
-      typeName += inner;
+    }
+    return inner;
+  }
+
+  private parseTypeSuffix(typeName: string): string {
+    if (this.match('OPERATOR', '<')) {
+      typeName += this.parseTemplateAngleBrackets();
     }
 
-    // Handle references and pointers e.g. vector<int>& or int*
+    // Handle trailing ::iterator / ::const_iterator / ::reverse_iterator
+    if (this.match('OPERATOR', '::')) {
+      const sub = this.consume('IDENTIFIER', '', 'Expected member type after ::').value;
+      typeName += `::${sub}`;
+    }
+
+    while (this.match('KEYWORD', 'const')) {}
     while (this.match('OPERATOR', '&', '*')) {
       typeName += this.previous().value;
     }
@@ -316,18 +409,19 @@ export class Parser {
     line: number
   ): FunctionDeclNode {
     this.consume('PUNCTUATION', '(', "Expected '(' for function parameters");
-    const params: { type: string; name: string }[] = [];
+    const params: FunctionParam[] = [];
 
     if (!this.check('PUNCTUATION', ')')) {
       do {
         const paramType = this.parseType();
         if (!paramType) throw new Error(`Expected parameter type at line ${this.peek().line}`);
-        const paramName = this.consume(
-          'IDENTIFIER',
-          '',
-          'Expected parameter name'
-        ).value;
-        params.push({ type: paramType, name: paramName });
+        const isRef = paramType.endsWith('&');
+        const paramName = this.consume('IDENTIFIER', '', 'Expected parameter name').value;
+        let defaultValue: BaseASTNode | undefined;
+        if (this.match('OPERATOR', '=')) {
+          defaultValue = this.parseExpression();
+        }
+        params.push({ type: paramType, name: paramName, isRef, defaultValue });
       } while (this.match('PUNCTUATION', ','));
     }
 
@@ -352,7 +446,6 @@ export class Parser {
     const dimSizes: BaseASTNode[] = [];
     let isArray = false;
 
-    // Check array brackets: e.g. dp[105][105]
     while (this.match('PUNCTUATION', '[')) {
       isArray = true;
       let sizeExpr: BaseASTNode | undefined;
@@ -365,7 +458,6 @@ export class Parser {
       }
     }
 
-    // Constructor call e.g. vector<int> dp(n + 1, 0)
     let constructorArgs: BaseASTNode[] | undefined;
     if (this.match('PUNCTUATION', '(')) {
       constructorArgs = [];
@@ -377,7 +469,6 @@ export class Parser {
       this.consume('PUNCTUATION', ')', "Expected ')' after constructor arguments");
     }
 
-    // Initializer e.g. = 0 or = {1, 2, 3} or uniform initialization {1, 2, 3}
     let initializer: BaseASTNode | undefined;
     if (this.match('OPERATOR', '=')) {
       initializer = this.parseExpression();
@@ -396,8 +487,8 @@ export class Parser {
       },
     ];
 
-    // Handle comma-separated declarations: int a = 1, b = 2;
     while (this.match('PUNCTUATION', ',')) {
+      while (this.match('OPERATOR', '*', '&')) {}
       const nextName = this.consume('IDENTIFIER', '', 'Expected variable name after comma').value;
       const nextDimSizes: BaseASTNode[] = [];
       let nextIsArray = false;
@@ -472,37 +563,38 @@ export class Parser {
   private parseStatement(): BaseASTNode {
     const token = this.peek();
 
-    // Block
     if (this.check('PUNCTUATION', '{')) {
       return this.parseBlockStatement();
     }
 
-    // Empty statement
     if (this.match('PUNCTUATION', ';')) {
       return { type: 'EmptyStatement', line: token.line } as EmptyStatementNode;
     }
 
-    // If
+    if (this.match('KEYWORD', 'struct')) {
+      return this.parseStructDeclaration(token.line);
+    }
+
     if (this.match('KEYWORD', 'if')) {
       return this.parseIfStatement(token.line);
     }
 
-    // While
+    if (this.match('KEYWORD', 'switch')) {
+      return this.parseSwitchStatement(token.line);
+    }
+
     if (this.match('KEYWORD', 'while')) {
       return this.parseWhileStatement(token.line);
     }
 
-    // Do-While
     if (this.match('KEYWORD', 'do')) {
       return this.parseDoWhileStatement(token.line);
     }
 
-    // For
     if (this.match('KEYWORD', 'for')) {
       return this.parseForStatement(token.line);
     }
 
-    // Return
     if (this.match('KEYWORD', 'return')) {
       let argument: BaseASTNode | undefined;
       if (!this.check('PUNCTUATION', ';')) {
@@ -516,19 +608,18 @@ export class Parser {
       } as ReturnStatementNode;
     }
 
-    // Break
     if (this.match('KEYWORD', 'break')) {
       this.consume('PUNCTUATION', ';', "Expected ';' after break");
       return { type: 'BreakStatement', line: token.line } as BreakStatementNode;
     }
 
-    // Continue
     if (this.match('KEYWORD', 'continue')) {
       this.consume('PUNCTUATION', ';', "Expected ';' after continue");
       return { type: 'ContinueStatement', line: token.line } as ContinueStatementNode;
     }
 
-    // Variable declaration inside block
+    // Variable declaration inside block (ensure it's not a functional cast expression like `int(x);`)
+    const savedPos = this.current;
     const typeStr = this.parseType();
     if (typeStr) {
       if (this.match('PUNCTUATION', '[')) {
@@ -549,11 +640,14 @@ export class Parser {
           line: token.line,
         } as VariableDeclNode;
       }
-      const name = this.consume('IDENTIFIER', '', 'Expected variable name').value;
-      return this.parseVariableDeclarationRest(typeStr, name, token.line);
+      if (this.check('IDENTIFIER')) {
+        const name = this.advance().value;
+        return this.parseVariableDeclarationRest(typeStr, name, token.line);
+      }
+      // Rewind if followed by '(' or operator (e.g. `void(x);` or `string::npos`)
+      this.current = savedPos;
     }
 
-    // Expression statement or assignment
     return this.parseExpressionOrAssignmentStatement();
   }
 
@@ -573,6 +667,47 @@ export class Parser {
       condition,
       consequent,
       alternate,
+      line,
+    };
+  }
+
+  private parseSwitchStatement(line: number): SwitchStatementNode {
+    this.consume('PUNCTUATION', '(', "Expected '(' after 'switch'");
+    const discriminant = this.parseExpression();
+    this.consume('PUNCTUATION', ')', "Expected ')' after switch expression");
+    this.consume('PUNCTUATION', '{', "Expected '{' for switch body");
+
+    const cases: SwitchCaseClause[] = [];
+    while (!this.check('PUNCTUATION', '}') && !this.isAtEnd()) {
+      const clauseLine = this.peek().line;
+      let test: BaseASTNode | null = null;
+      if (this.match('KEYWORD', 'case')) {
+        test = this.parseExpression();
+        this.consume('OPERATOR', ':', "Expected ':' after case value");
+      } else if (this.match('KEYWORD', 'default')) {
+        test = null;
+        this.consume('OPERATOR', ':', "Expected ':' after default");
+      } else {
+        throw new Error(`Expected 'case' or 'default' inside switch at line ${clauseLine}`);
+      }
+
+      const consequent: BaseASTNode[] = [];
+      while (
+        !this.isAtEnd() &&
+        !this.check('PUNCTUATION', '}') &&
+        !this.check('KEYWORD', 'case') &&
+        !this.check('KEYWORD', 'default')
+      ) {
+        consequent.push(this.parseStatement());
+      }
+      cases.push({ test, consequent, line: clauseLine });
+    }
+
+    this.consume('PUNCTUATION', '}', "Expected '}' after switch body");
+    return {
+      type: 'SwitchStatement',
+      discriminant,
+      cases,
       line,
     };
   }
@@ -608,10 +743,10 @@ export class Parser {
   private parseForStatement(line: number): ForStatementNode | RangeForStatementNode {
     this.consume('PUNCTUATION', '(', "Expected '(' after 'for'");
 
-    // Check for Range-For: e.g. for (int coin : coins) or for (auto [u, v] : items)
     const savedPos = this.current;
     const typeStr = this.parseType();
     if (typeStr) {
+      const isRef = typeStr.endsWith('&');
       if (this.match('PUNCTUATION', '[')) {
         const bindings: string[] = [];
         do {
@@ -625,6 +760,7 @@ export class Parser {
           return {
             type: 'RangeForStatement',
             varType: typeStr,
+            isRef,
             bindings,
             iterable,
             body,
@@ -640,6 +776,7 @@ export class Parser {
           return {
             type: 'RangeForStatement',
             varType: typeStr,
+            isRef,
             varName,
             iterable,
             body,
@@ -648,10 +785,8 @@ export class Parser {
         }
       }
     }
-    // Rewind if not range-for
     this.current = savedPos;
 
-    // Standard 3-clause for loop
     let init: BaseASTNode | undefined;
     if (!this.match('PUNCTUATION', ';')) {
       const initType = this.parseType();
@@ -723,15 +858,10 @@ export class Parser {
     } as ExpressionStatementNode;
   }
 
-  // Expression precedence climbing
   public parseExpression(): BaseASTNode {
     return this.parseConditional();
   }
 
-  /**
-   * Parse an assignment expression (used in for-loop update, etc.)
-   * Handles: expr, expr = rhs, expr += rhs, etc.
-   */
   private parseAssignmentExpression(): BaseASTNode {
     const expr = this.parseExpression();
 
@@ -752,7 +882,7 @@ export class Parser {
       )
     ) {
       const op = this.previous().value;
-      const value = this.parseExpression();
+      const value = this.parseAssignmentExpression();
 
       if (expr.type === 'Identifier') {
         if (op === '=') {
@@ -762,15 +892,14 @@ export class Parser {
             value,
             line: expr.line,
           } as AssignmentStatementNode;
-        } else {
-          return {
-            type: 'CompoundAssignmentStatement',
-            target: expr,
-            operator: op,
-            value,
-            line: expr.line,
-          } as CompoundAssignmentStatementNode;
         }
+        return {
+          type: 'CompoundAssignmentStatement',
+          target: expr,
+          operator: op,
+          value,
+          line: expr.line,
+        } as CompoundAssignmentStatementNode;
       }
 
       if (
@@ -798,15 +927,14 @@ export class Parser {
             value,
             line: expr.line,
           } as MemberAssignmentStatementNode;
-        } else {
-          return {
-            type: 'CompoundAssignmentStatement',
-            target: expr,
-            operator: op,
-            value,
-            line: expr.line,
-          } as CompoundAssignmentStatementNode;
         }
+        return {
+          type: 'CompoundAssignmentStatement',
+          target: expr,
+          operator: op,
+          value,
+          line: expr.line,
+        } as CompoundAssignmentStatementNode;
       }
 
       if (expr.type === 'IndexAccessExpression') {
@@ -825,6 +953,17 @@ export class Parser {
           operator: op,
           line: expr.line,
         } as IndexAssignmentStatementNode;
+      }
+
+      // Dereference assignment: *it = val
+      if (expr.type === 'UnaryExpression' && (expr as UnaryExpressionNode).operator === '*') {
+        return {
+          type: 'CompoundAssignmentStatement',
+          target: expr,
+          operator: op,
+          value,
+          line: expr.line,
+        } as CompoundAssignmentStatementNode;
       }
     }
 
@@ -1009,10 +1148,27 @@ export class Parser {
   }
 
   private parseUnary(): BaseASTNode {
-    // C-style type cast: (int)x, (long long)x, (ll)x, (double)x
+    // static_cast<T>(expr)
+    if (this.match('KEYWORD', 'static_cast')) {
+      const line = this.previous().line;
+      this.consume('OPERATOR', '<', "Expected '<' after static_cast");
+      const rawInner = this.parseTemplateAngleBrackets();
+      const targetType = rawInner.slice(1, -1).trim();
+      this.consume('PUNCTUATION', '(', "Expected '(' after static_cast<T>");
+      const argument = this.parseExpression();
+      this.consume('PUNCTUATION', ')', "Expected ')' after static_cast argument");
+      return {
+        type: 'TypeCastExpression',
+        targetType,
+        argument,
+        line,
+      } as TypeCastExpressionNode;
+    }
+
+    // C-style type cast: (int)x, (long long)x, (double)x
     if (this.check('PUNCTUATION', '(')) {
       const savedPos = this.current;
-      this.advance(); // consume '('
+      this.advance();
       const castType = this.parseType();
       if (castType && this.match('PUNCTUATION', ')')) {
         const arg = this.parseUnary();
@@ -1023,10 +1179,10 @@ export class Parser {
           line: this.previous().line,
         } as TypeCastExpressionNode;
       }
-      this.current = savedPos; // rewind if not a cast
+      this.current = savedPos;
     }
 
-    // sizeof(...) expression
+    // sizeof(...)
     if (this.match('KEYWORD', 'sizeof') || this.match('IDENTIFIER', 'sizeof')) {
       this.consume('PUNCTUATION', '(', "Expected '(' after sizeof");
       let depth = 1;
@@ -1043,7 +1199,7 @@ export class Parser {
       } as LiteralNode;
     }
 
-    if (this.match('OPERATOR', '!', '-', '+', '~', '*')) {
+    if (this.match('OPERATOR', '!', '-', '+', '~', '*', '&')) {
       const op = this.previous().value;
       const arg = this.parseUnary();
       return {
@@ -1074,7 +1230,6 @@ export class Parser {
     let expr = this.parsePrimary();
 
     while (true) {
-      // Member call or access: expr.method() or expr.field or expr->field or ns::field
       if (this.match('OPERATOR', '.', '->', '::')) {
         const prop = this.consume('IDENTIFIER', '', 'Expected property name').value;
         if (this.match('PUNCTUATION', '(')) {
@@ -1103,7 +1258,6 @@ export class Parser {
         continue;
       }
 
-      // Index access: expr[idx]
       if (this.match('PUNCTUATION', '[')) {
         const index = this.parseExpression();
         this.consume('PUNCTUATION', ']', "Expected ']'");
@@ -1116,7 +1270,6 @@ export class Parser {
         continue;
       }
 
-      // Function call: expr(args)
       if (this.match('PUNCTUATION', '(')) {
         const args: BaseASTNode[] = [];
         if (!this.check('PUNCTUATION', ')')) {
@@ -1136,7 +1289,6 @@ export class Parser {
         continue;
       }
 
-      // Postfix ++ or --
       if (this.match('OPERATOR', '++', '--')) {
         expr = {
           type: 'UpdateExpression',
@@ -1154,8 +1306,47 @@ export class Parser {
     return expr;
   }
 
+  private parseLambda(line: number): LambdaExpressionNode {
+    // Capture list [...] already matched '['
+    while (!this.check('PUNCTUATION', ']') && !this.isAtEnd()) {
+      this.advance();
+    }
+    this.consume('PUNCTUATION', ']', "Expected ']' to close lambda capture");
+
+    const params: FunctionParam[] = [];
+    if (this.match('PUNCTUATION', '(')) {
+      if (!this.check('PUNCTUATION', ')')) {
+        do {
+          const pType = this.parseType() || 'auto';
+          const isRef = pType.endsWith('&');
+          const pName = this.consume('IDENTIFIER', '', 'Expected lambda parameter name').value;
+          params.push({ type: pType, name: pName, isRef });
+        } while (this.match('PUNCTUATION', ','));
+      }
+      this.consume('PUNCTUATION', ')', "Expected ')' after lambda parameters");
+    }
+
+    // Optional trailing return type: -> int
+    if (this.match('OPERATOR', '->')) {
+      this.parseType();
+    }
+
+    const body = this.parseBlockStatement();
+    return {
+      type: 'LambdaExpression',
+      params,
+      body,
+      line,
+    };
+  }
+
   private parsePrimary(): BaseASTNode {
     const token = this.peek();
+
+    // Lambda expression: [&](int a, int b) { ... }
+    if (this.match('PUNCTUATION', '[')) {
+      return this.parseLambda(token.line);
+    }
 
     // Grouping: ( expr )
     if (this.match('PUNCTUATION', '(')) {
@@ -1164,11 +1355,12 @@ export class Parser {
       return expr;
     }
 
-    // Array literal: { 1, 2, 3 }
+    // Brace initializer / Array literal: { 1, 2, 3 }
     if (this.match('PUNCTUATION', '{')) {
       const elements: BaseASTNode[] = [];
       if (!this.check('PUNCTUATION', '}')) {
         do {
+          if (this.check('PUNCTUATION', '}')) break; // trailing comma tolerance
           elements.push(this.parseExpression());
         } while (this.match('PUNCTUATION', ','));
       }
@@ -1182,21 +1374,24 @@ export class Parser {
 
     // Number literal
     if (this.match('NUMBER')) {
-      const val = Number(this.previous().value);
+      const raw = this.previous().value;
+      const val = Number(raw);
       return {
         type: 'Literal',
         value: val,
-        raw: this.previous().value,
+        raw,
         line: token.line,
       } as LiteralNode;
     }
 
-    // String literal
+    // String or Char literal
     if (this.match('STRING')) {
+      const prev = this.previous();
       return {
         type: 'Literal',
-        value: this.previous().value,
-        raw: `"${this.previous().value}"`,
+        value: prev.value,
+        raw: prev.isChar ? `'${prev.value}'` : `"${prev.value}"`,
+        isChar: prev.isChar,
         line: token.line,
       } as LiteralNode;
     }
@@ -1212,45 +1407,62 @@ export class Parser {
       return { type: 'Literal', value: null, raw: 'nullptr', line: token.line } as LiteralNode;
     }
 
-    // Vector constructor expression: vector<int>(n, val)
-    if (this.match('KEYWORD', 'vector')) {
-      let typeName = 'vector';
+    // Container / struct constructor expression: vector<int>(n, val), pair<int,int>(a, b), string(n, 'a')
+    if (
+      this.check('KEYWORD', 'vector') ||
+      this.check('KEYWORD', 'pair') ||
+      this.check('KEYWORD', 'string') ||
+      this.check('KEYWORD', 'set') ||
+      this.check('KEYWORD', 'multiset') ||
+      this.check('KEYWORD', 'deque') ||
+      this.check('KEYWORD', 'priority_queue')
+    ) {
+      const saved = this.current;
+      let typeName = this.advance().value;
       if (this.match('OPERATOR', '<')) {
-        let nested = 1;
-        let inner = '<';
-        while (!this.isAtEnd() && nested > 0) {
-          const t = this.advance();
-          if (t.value === '<') nested++;
-          else if (t.value === '>') nested--;
-          else if (t.value === '>>') {
-            nested -= 2;
-            inner += '>>';
-            break;
-          }
-          inner += t.value;
+        typeName += this.parseTemplateAngleBrackets();
+      }
+      if (this.match('PUNCTUATION', '(')) {
+        const args: BaseASTNode[] = [];
+        if (!this.check('PUNCTUATION', ')')) {
+          do {
+            args.push(this.parseExpression());
+          } while (this.match('PUNCTUATION', ','));
         }
-        typeName += inner;
+        this.consume('PUNCTUATION', ')', "Expected ')' after constructor args");
+        return {
+          type: 'CallExpression',
+          callee: typeName,
+          args,
+          line: token.line,
+        } as CallExpressionNode;
       }
-
-      this.consume('PUNCTUATION', '(', "Expected '(' for constructor");
-      const args: BaseASTNode[] = [];
-      if (!this.check('PUNCTUATION', ')')) {
-        do {
-          args.push(this.parseExpression());
-        } while (this.match('PUNCTUATION', ','));
+      if (typeName === 'string' && this.check('OPERATOR', '::')) {
+        return {
+          type: 'Identifier',
+          name: 'string',
+          line: token.line,
+        } as IdentifierNode;
       }
-      this.consume('PUNCTUATION', ')', "Expected ')' after constructor args");
-
-      return {
-        type: 'CallExpression',
-        callee: typeName,
-        args,
-        line: token.line,
-      } as CallExpressionNode;
+      this.current = saved;
     }
 
-    // Constructor / functional cast expressions: void(x), int(x), double(x), long(x), char(x), etc.
-    if (this.match('KEYWORD', 'void', 'int', 'long', 'double', 'float', 'char', 'bool', 'short', 'signed', 'unsigned')) {
+    // Functional type casts: void(x), int(x), double(x), long(x), char(x)
+    if (
+      this.match(
+        'KEYWORD',
+        'void',
+        'int',
+        'long',
+        'double',
+        'float',
+        'char',
+        'bool',
+        'short',
+        'signed',
+        'unsigned'
+      )
+    ) {
       const typeName = this.previous().value;
       if (this.match('PUNCTUATION', '(')) {
         const args: BaseASTNode[] = [];
@@ -1269,28 +1481,15 @@ export class Parser {
       }
     }
 
-    // Comparator / functor objects: greater<int>(), greater<>(), less<int>(), less<>()
+    // Comparator objects: greater<int>(), less<int>()
     if (
       this.check('IDENTIFIER') &&
       (this.peek().value === 'greater' || this.peek().value === 'less') &&
-      this.current + 1 < this.tokens.length &&
-      this.tokens[this.current + 1].value === '<'
+      this.peek(1).value === '<'
     ) {
       const compName = this.advance().value;
-      this.advance(); // consume '<'
-      let nested = 1;
-      let inner = '<';
-      while (!this.isAtEnd() && nested > 0) {
-        const t = this.advance();
-        if (t.value === '<') nested++;
-        else if (t.value === '>') nested--;
-        else if (t.value === '>>') {
-          nested -= 2;
-          inner += '>>';
-          break;
-        }
-        inner += t.value;
-      }
+      this.advance(); // '<'
+      const inner = this.parseTemplateAngleBrackets();
       if (this.match('PUNCTUATION', '(')) {
         this.consume('PUNCTUATION', ')', "Expected ')' after comparator");
       }
@@ -1302,7 +1501,7 @@ export class Parser {
       } as LiteralNode;
     }
 
-    // Identifier / Keyword functions like max, min, cout, cin, endl
+    // Identifier or Keyword functions like max, min, swap, memset, cin, cout, endl
     if (
       this.match('IDENTIFIER') ||
       this.match('KEYWORD', 'max', 'min', 'swap', 'memset', 'cin', 'cout', 'endl')

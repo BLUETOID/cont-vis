@@ -1,9 +1,8 @@
 /**
- * Recursion Call Stack & Local Variable Inspector
+ * Call Stack & Frame Locals Inspector
  */
 
 import React from 'react';
-import { Layers } from 'lucide-react';
 import type { CallStackFrame } from '../../types/dp';
 
 interface CallStackPanelProps {
@@ -12,73 +11,52 @@ interface CallStackPanelProps {
 
 export const CallStackPanel: React.FC<CallStackPanelProps> = ({ callStack }) => {
   return (
-    <div
-      style={{
-        background: 'var(--bg-secondary)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
-        padding: '12px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px',
-        height: '100%',
-        overflow: 'hidden',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <Layers size={15} color="#a855f7" />
-          <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-bright)' }}>
-            Call Stack ({callStack.length})
-          </span>
-        </div>
+    <div className="panel-inner">
+      <div className="panel-toolbar">
+        <span className="panel-caption">Active call frames ({callStack.length})</span>
       </div>
 
-      <div
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '6px',
-        }}
-      >
+      <div className="callstack-list">
         {callStack.length === 0 ? (
-          <div style={{ fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic', padding: '10px' }}>
+          <div style={{ padding: '10px' }} className="empty-muted">
             Call stack empty.
           </div>
         ) : (
           callStack
             .slice()
             .reverse()
-            .map((frame, idx) => (
-              <div
-                key={idx}
-                style={{
-                  background: idx === 0 ? 'rgba(168, 85, 247, 0.15)' : 'var(--bg-primary)',
-                  border: idx === 0 ? '1px solid #a855f7' : '1px solid var(--border-subtle)',
-                  borderRadius: 'var(--radius-sm)',
-                  padding: '6px 10px',
-                  fontSize: '11px',
-                  fontFamily: 'var(--font-mono)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#c4b5fd', fontWeight: 600 }}>
-                  <span>{frame.name}()</span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>line {frame.line}</span>
-                </div>
+            .map((frame, idx) => {
+              const args = Object.entries(frame.args || {});
+              const locals = Object.entries(frame.locals || {}).filter(
+                ([k]) => !(k in (frame.args || {}))
+              );
 
-                {Object.keys(frame.args).length > 0 && (
-                  <div style={{ marginTop: '4px', color: 'var(--text-secondary)' }}>
-                    {Object.entries(frame.args).map(([k, v]) => (
-                      <div key={k}>
-                        <span style={{ color: 'var(--text-muted)' }}>{k}:</span> {JSON.stringify(v)}
-                      </div>
-                    ))}
+              return (
+                <div
+                  key={`${frame.name}-${idx}`}
+                  className={`stack-frame-card ${idx === 0 ? 'stack-frame-top' : ''}`}
+                >
+                  <div className="stack-frame-head">
+                    <span>
+                      {frame.name}(
+                      {args.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')})
+                    </span>
+                    <span className="panel-caption">L{frame.line}</span>
                   </div>
-                )}
-              </div>
-            ))
+
+                  {locals.length > 0 && (
+                    <div className="stack-frame-kv">
+                      {locals.map(([k, v]) => (
+                        <span key={k}>
+                          <span style={{ color: 'var(--text-muted)' }}>{k}:</span>{' '}
+                          <span style={{ color: 'var(--text-primary)' }}>{String(v)}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
         )}
       </div>
     </div>
